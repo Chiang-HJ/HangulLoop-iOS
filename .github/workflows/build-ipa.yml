@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-ipa:
     runs-on: macos-latest
@@ -52,3 +55,13 @@ jobs:
         with:
           name: HangulLoop-unsigned-ipa
           path: HangulLoop-unsigned.ipa
+
+      - name: Publish IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest HangulLoop-unsigned.ipa \
+            --target "${{ github.sha }}" \
+            --title "HangulLoop Latest IPA" \
+            --notes "Unsigned iOS IPA built by GitHub Actions for Sideloadly."

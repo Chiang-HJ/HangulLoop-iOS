@@ -10,9 +10,8 @@
 
 ## 使用 GitHub Actions 打包 `.ipa`
 1. 在 GitHub 建立一個新 Repository（建議命名為 `HangulLoop-iOS`），將本專案全部檔案（包含隱藏資料夾 `.github`）上傳推送至 `main` 分支。
-2. 打開該 Repository 的 **Actions** 分頁，等待 `Build Unsigned IPA` 執行完成（若未自動觸發可手動點 `Run workflow`）。
-3. 在執行結果頁面底部的 **Artifacts** 下載 `HangulLoop-unsigned-ipa`，解壓得到 `HangulLoop-unsigned.ipa`。
-4. 打開電腦版 **Sideloadly**，拖入 `HangulLoop-unsigned.ipa`，登入 Apple ID 即可安裝到 iPhone。
+2. 打開該 Repository 的 **Actions** 分頁等待 `Build Unsigned IPA` 執行完成，或直接前往 **Releases (`latest`)** 免登入下載 `HangulLoop-unsigned.ipa`（也可於 Actions 執行頁底部 **Artifacts** 下載並解壓）。
+3. 打開電腦版 **Sideloadly**，拖入 `HangulLoop-unsigned.ipa`，登入 Apple ID 即可安裝到 iPhone。
 
 ## 離線韓語語音小提醒
 * 第一次安裝進 iPhone 後，建議在連網狀態下到「備忘錄」切換韓文鍵盤按一次麥克風聽寫，讓 iOS 系統自動快取韓文裝置端離線語音模型；之後開啟飛航模式即可完全離線偵測朗讀正確率。
