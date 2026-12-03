@@ -1,0 +1,87 @@
+import Foundation
+
+struct PersistedLearningData: Codable {
+    var customWords: [VocabWord]
+    var progressByWordID: [String: WordProgress]
+}
+
+struct FullBackupPayload: Codable {
+    var version: Int
+    var exportedAt: Date
+    var settings: StudySettings
+    var learningData: PersistedLearningData
+}
+
+final class StorageService {
+    private let defaults: UserDefaults
+    private let settingsKey = "hangulloop.study_settings.v1"
+    private let dataFileName = "hangulloop_learning_data.json"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func loadSettings() -> StudySettings {
+        guard let data = defaults.data(forKey: settingsKey),
+              let decoded = try? JSONDecoder().decode(StudySettings.self, from: data) else {
+            return StudySettings()
+        }
+        return decoded
+    }
+
+    func saveSettings(_ settings: StudySettings) {
+        if let encoded = try? JSONEncoder().encode(settings) {
+            defaults.set(encoded, forKey: settingsKey)
+        }
+    }
+
+    private var dataFileURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return docs.appendingPathComponent(dataFileName)
+    }
+
+    func loadLearningData() -> PersistedLearningData {
+        guard let data = try? Data(contentsOf: dataFileURL) else {
+            return PersistedLearningData(customWords: [], progressByWordID: [:])
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let decoded = try? decoder.decode(PersistedLearningData.self, from: data) {
+            return decoded
+        }
+        return PersistedLearningData(customWords: [], progressByWordID: [:])
+    }
+
+    func saveLearningData(_ payload: PersistedLearningData) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        encoder.dateEncodingStrategy = .iso8601
+        if let encoded = try? encoder.encode(payload) {
+            try? encoded.write(to: dataFileURL, options: .atomic)
+        }
+    }
+
+    func exportFullBackupJSON(settings: StudySettings, learningData: PersistedLearningData) -> String? {
+        let backup = FullBackupPayload(
+            version: 1,
+            exportedAt: Date(),
+            settings: settings,
+            learningData: learningData
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(backup) else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    func importFullBackupJSON(_ jsonText: String) -> FullBackupPayload? {
+        guard let data = jsonText.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(FullBackupPayload.self, from: data)
+    }
+}

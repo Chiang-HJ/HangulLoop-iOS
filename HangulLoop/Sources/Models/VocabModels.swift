@@ -1,0 +1,198 @@
+import Foundation
+
+struct VocabWord: Identifiable, Codable, Hashable {
+    var id: UUID
+    var korean: String
+    var romanization: String
+    var pronunciationNote: String
+    var meaning: String
+    var exampleKorean: String
+    var exampleMeaning: String
+    var category: String
+    var isCustom: Bool
+
+    init(
+        id: UUID = UUID(),
+        korean: String,
+        romanization: String,
+        pronunciationNote: String = "",
+        meaning: String,
+        exampleKorean: String = "",
+        exampleMeaning: String = "",
+        category: String = "自訂單字",
+        isCustom: Bool = false
+    ) {
+        self.id = id
+        self.korean = korean
+        self.romanization = romanization
+        self.pronunciationNote = pronunciationNote
+        self.meaning = meaning
+        self.exampleKorean = exampleKorean
+        self.exampleMeaning = exampleMeaning
+        self.category = category
+        self.isCustom = isCustom
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        korean = try c.decode(String.self, forKey: .korean)
+        romanization = try c.decodeIfPresent(String.self, forKey: .romanization) ?? ""
+        pronunciationNote = try c.decodeIfPresent(String.self, forKey: .pronunciationNote) ?? ""
+        meaning = try c.decode(String.self, forKey: .meaning)
+        exampleKorean = try c.decodeIfPresent(String.self, forKey: .exampleKorean) ?? ""
+        exampleMeaning = try c.decodeIfPresent(String.self, forKey: .exampleMeaning) ?? ""
+        category = try c.decodeIfPresent(String.self, forKey: .category) ?? "自訂單字"
+        isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
+    }
+}
+
+struct WordProgress: Codable, Hashable {
+    var wordID: UUID
+    var repetitions: Int
+    var intervalDays: Int
+    var easeFactor: Double
+    var nextReviewDate: Date
+    var correctCount: Int
+    var wrongCount: Int
+    var bestSpeakingAccuracy: Int?
+    var hasLearnedInStudy: Bool
+    var lastPracticedAt: Date?
+
+    init(
+        wordID: UUID,
+        repetitions: Int = 0,
+        intervalDays: Int = 0,
+        easeFactor: Double = 2.5,
+        nextReviewDate: Date = Date(),
+        correctCount: Int = 0,
+        wrongCount: Int = 0,
+        bestSpeakingAccuracy: Int? = nil,
+        hasLearnedInStudy: Bool = false,
+        lastPracticedAt: Date? = nil
+    ) {
+        self.wordID = wordID
+        self.repetitions = repetitions
+        self.intervalDays = intervalDays
+        self.easeFactor = easeFactor
+        self.nextReviewDate = nextReviewDate
+        self.correctCount = correctCount
+        self.wrongCount = wrongCount
+        self.bestSpeakingAccuracy = bestSpeakingAccuracy
+        self.hasLearnedInStudy = hasLearnedInStudy
+        self.lastPracticedAt = lastPracticedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wordID = try c.decode(UUID.self, forKey: .wordID)
+        repetitions = try c.decodeIfPresent(Int.self, forKey: .repetitions) ?? 0
+        intervalDays = try c.decodeIfPresent(Int.self, forKey: .intervalDays) ?? 0
+        easeFactor = try c.decodeIfPresent(Double.self, forKey: .easeFactor) ?? 2.5
+        nextReviewDate = try c.decodeIfPresent(Date.self, forKey: .nextReviewDate) ?? Date()
+        correctCount = try c.decodeIfPresent(Int.self, forKey: .correctCount) ?? 0
+        wrongCount = try c.decodeIfPresent(Int.self, forKey: .wrongCount) ?? 0
+        bestSpeakingAccuracy = try c.decodeIfPresent(Int.self, forKey: .bestSpeakingAccuracy)
+        hasLearnedInStudy = try c.decodeIfPresent(Bool.self, forKey: .hasLearnedInStudy) ?? false
+        lastPracticedAt = try c.decodeIfPresent(Date.self, forKey: .lastPracticedAt)
+    }
+
+    var isDue: Bool {
+        nextReviewDate <= Date()
+    }
+
+    var masteryLabel: String {
+        if !hasLearnedInStudy && repetitions == 0 && wrongCount == 0 {
+            return "未學習"
+        } else if intervalDays >= 14 {
+            return "已熟記"
+        } else if repetitions >= 2 {
+            return "熟悉中"
+        } else {
+            return "學習中"
+        }
+    }
+}
+
+enum ReviewRating: String, CaseIterable {
+    case again = "忘記了"
+    case hard = "有點模糊"
+    case good = "記得"
+    case easy = "秒記"
+
+    var hint: String {
+        switch self {
+        case .again: return "本輪重練"
+        case .hard: return "1天後"
+        case .good: return "依記憶曲線"
+        case .easy: return "拉長間隔"
+        }
+    }
+}
+
+enum ReinforcePromptMode: String, CaseIterable, Identifiable, Codable {
+    case stepped = "階梯進階（推薦）"
+    case koreanToSpeech = "看韓文唸韓文"
+    case chineseToSpeech = "看中文唸韓文"
+
+    var id: String { rawValue }
+}
+
+enum ReinforcePoolMode: String, CaseIterable, Identifiable, Codable {
+    case srsDue = "記憶曲線到期優先"
+    case infiniteAll = "無限輪抽狂背"
+    case weakFirst = "錯題／未熟優先"
+
+    var id: String { rawValue }
+}
+
+struct StudySettings: Codable, Equatable {
+    var studyBatchSize: Int = 5
+    var ttsRate: Float = 0.42
+    var showExample: Bool = true
+    var allowOnlineSpeechFallback: Bool = false
+    var reinforcePromptMode: ReinforcePromptMode = .stepped
+    var reinforcePoolMode: ReinforcePoolMode = .srsDue
+    var selectedCategory: String = "全部"
+    var quietSelfCheckMode: Bool = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        studyBatchSize = try c.decodeIfPresent(Int.self, forKey: .studyBatchSize) ?? 5
+        ttsRate = try c.decodeIfPresent(Float.self, forKey: .ttsRate) ?? 0.42
+        showExample = try c.decodeIfPresent(Bool.self, forKey: .showExample) ?? true
+        allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
+        reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .stepped
+        reinforcePoolMode = try c.decodeIfPresent(ReinforcePoolMode.self, forKey: .reinforcePoolMode) ?? .srsDue
+        selectedCategory = try c.decodeIfPresent(String.self, forKey: .selectedCategory) ?? "全部"
+        quietSelfCheckMode = try c.decodeIfPresent(Bool.self, forKey: .quietSelfCheckMode) ?? false
+    }
+}
+
+enum SyllableMatchStatus {
+    case exact
+    case partial
+    case missing
+}
+
+struct SyllableDiff: Identifiable {
+    let id = UUID()
+    let index: Int
+    let targetChar: String
+    let heardChar: String?
+    let status: SyllableMatchStatus
+    let note: String
+}
+
+struct SpeechComparisonResult: Identifiable {
+    let id = UUID()
+    let targetText: String
+    let recognizedText: String
+    let accuracyPercent: Int
+    let confidencePercent: Int?
+    let syllableDiffs: [SyllableDiff]
+    let usedOnDeviceEngine: Bool
+    let feedback: String
+}

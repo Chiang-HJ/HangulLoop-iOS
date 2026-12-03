@@ -1,0 +1,422 @@
+import Foundation
+
+@MainActor
+final class LearningStore: ObservableObject {
+    @Published var selectedTab: Int = 0
+
+    @Published var settings: StudySettings {
+        didSet {
+            storage.saveSettings(settings)
+        }
+    }
+
+    @Published private(set) var customWords: [VocabWord] = []
+    @Published private(set) var progressMap: [String: WordProgress] = [:]
+
+    // 單字學習（一次一組 N 個，預設 5 個）
+    @Published var studyBatch: [VocabWord] = []
+    @Published var studyBatchIndex: Int = 0
+    @Published var isStudyBatchCompleted: Bool = false
+
+    // 強化記憶練習佇列
+    @Published var reinforceQueue: [VocabWord] = []
+    @Published var reinforceIndex: Int = 0
+    @Published var reinforceScopeLabel: String = "全庫記憶曲線"
+    @Published var sessionReviewedCount: Int = 0
+    @Published var isBatchDrillFinished: Bool = false
+
+    private var isPracticingFocusedBatch = false
+    private let storage = StorageService()
+
+    init() {
+        self.settings = storage.loadSettings()
+        let data = storage.loadLearningData()
+        self.customWords = data.customWords
+        self.progressMap = data.progressByWordID
+        loadNextStudyBatch(prioritizeUnlearned: true)
+        rebuildReinforceQueue()
+    }
+
+    var allWords: [VocabWord] {
+        StarterVocabulary.builtInWords + customWords
+    }
+
+    var categories: [String] {
+        var seen = Set<String>()
+        var ordered: [String] = ["全部"]
+        for word in allWords {
+            if seen.insert(word.category).inserted {
+                ordered.append(word.category)
+            }
+        }
+        return ordered
+    }
+
+    var filteredWords: [VocabWord] {
+        if settings.selectedCategory == "全部" {
+            return allWords
+        }
+        return allWords.filter { $0.category == settings.selectedCategory }
+    }
+
+    var dueCount: Int {
+        filteredWords.filter { progress(for: $0).isDue }.count
+    }
+
+    var learnedCount: Int {
+        allWords.filter { progress(for: $0).hasLearnedInStudy || progress(for: $0).repetitions > 0 }.count
+    }
+
+    var masteredCount: Int {
+        allWords.filter { progress(for: $0).intervalDays >= 14 }.count
+    }
+
+    func progress(for word: VocabWord) -> WordProgress {
+        progressMap[word.id.uuidString] ?? WordProgress(wordID: word.id)
+    }
+
+    // MARK: - 1. 單字學習分組管理（預設 5 張）
+
+    var currentStudyWord: VocabWord? {
+        guard !studyBatch.isEmpty, !isStudyBatchCompleted else { return nil }
+        let safe = min(max(studyBatchIndex, 0), studyBatch.count - 1)
+        return studyBatch[safe]
+    }
+
+    func loadNextStudyBatch(prioritizeUnlearned: Bool = true) {
+        let pool = filteredWords
+        guard !pool.isEmpty else {
+            studyBatch = []
+            studyBatchIndex = 0
+            isStudyBatchCompleted = false
+            return
+        }
+
+        let size = max(1, settings.studyBatchSize)
+        if prioritizeUnlearned {
+            let unlearned = pool.filter { !progress(for: $0).hasLearnedInStudy }
+            if !unlearned.isEmpty {
+                // Keep starter vocabulary in logical order for first-time learners.
+                studyBatch = Array(unlearned.prefix(size))
+            } else {
+                studyBatch = Array(pool.shuffled().prefix(size))
+            }
+        } else {
+            studyBatch = Array(pool.shuffled().prefix(size))
+        }
+
+        studyBatchIndex = 0
+        isStudyBatchCompleted = false
+    }
+
+    func replayCurrentStudyBatch() {
+        guard !studyBatch.isEmpty else { return }
+        studyBatchIndex = 0
+        isStudyBatchCompleted = false
+    }
+
+    func markCurrentWordStudiedAndAdvance() {
+        guard let word = currentStudyWord else { return }
+        var prog = progress(for: word)
+        prog.hasLearnedInStudy = true
+        prog.lastPracticedAt = Date()
+        progressMap[word.id.uuidString] = prog
+        persist()
+
+        if studyBatchIndex + 1 < studyBatch.count {
+            studyBatchIndex += 1
+        } else {
+            isStudyBatchCompleted = true
+        }
+    }
+
+    func moveToPreviousStudyCard() {
+        if isStudyBatchCompleted {
+            isStudyBatchCompleted = false
+            studyBatchIndex = max(0, studyBatch.count - 1)
+        } else if studyBatchIndex > 0 {
+            studyBatchIndex -= 1
+        }
+    }
+
+    // MARK: - 2. 強化記憶練習佇列與階梯排程
+
+    var currentReinforceWord: VocabWord? {
+        guard !reinforceQueue.isEmpty, !isBatchDrillFinished else { return nil }
+        let safe = min(max(reinforceIndex, 0), reinforceQueue.count - 1)
+        return reinforceQueue[safe]
+    }
+
+    func startBatchReinforce(words: [VocabWord]) {
+        guard !words.isEmpty else { return }
+        isPracticingFocusedBatch = true
+        reinforceQueue = words.shuffled()
+        reinforceIndex = 0
+        isBatchDrillFinished = false
+        reinforceScopeLabel = "本組 \(words.count) 詞特訓"
+        selectedTab = 2
+    }
+
+    func rebuildReinforceQueue() {
+        isPracticingFocusedBatch = false
+        isBatchDrillFinished = false
+        let pool = filteredWords
+        guard !pool.isEmpty else {
+            reinforceQueue = []
+            reinforceIndex = 0
+            return
+        }
+
+        switch settings.reinforcePoolMode {
+        case .srsDue:
+            let learnedOrDue = pool.filter { progress(for: $0).isDue }.shuffled()
+            let others = pool.filter { !progress(for: $0).isDue }.shuffled()
+            reinforceQueue = learnedOrDue + others
+            reinforceScopeLabel = "記憶曲線複習"
+        case .infiniteAll:
+            reinforceQueue = pool.shuffled()
+            reinforceScopeLabel = "無限輪抽模式"
+        case .weakFirst:
+            reinforceQueue = pool.sorted { lhs, rhs in
+                let pl = progress(for: lhs)
+                let pr = progress(for: rhs)
+                let scoreL = (pl.wrongCount * 3) - pl.repetitions
+                let scoreR = (pr.wrongCount * 3) - pr.repetitions
+                return scoreL > scoreR
+            }
+            reinforceScopeLabel = "錯題／未熟優先"
+        }
+        reinforceIndex = 0
+    }
+
+    func shouldShowKoreanPrompt(for word: VocabWord) -> Bool {
+        switch settings.reinforcePromptMode {
+        case .koreanToSpeech:
+            return true
+        case .chineseToSpeech:
+            return false
+        case .stepped:
+            // 前 2 次複習看韓文唸出聲，熟練後（repetitions >= 2）自動改為看中文回想
+            return progress(for: word).repetitions < 2
+        }
+    }
+
+    func suggestedRating(accuracy: Int, usedHint: Bool) -> ReviewRating {
+        if accuracy >= 85 && !usedHint {
+            return accuracy >= 95 ? .easy : .good
+        } else if accuracy >= 60 {
+            return .hard
+        } else {
+            return .again
+        }
+    }
+
+    func previewIntervalText(for word: VocabWord, rating: ReviewRating) -> String {
+        let prog = progress(for: word)
+        switch rating {
+        case .again:
+            return "本輪稍後馬上重練"
+        case .hard:
+            return "安排 1 天後再複習"
+        case .good:
+            let days: Int
+            if prog.repetitions == 0 { days = 1 }
+            else if prog.repetitions == 1 { days = 4 }
+            else { days = max(1, Int((Double(prog.intervalDays) * prog.easeFactor).rounded())) }
+            return "安排 \(days) 天後再複習"
+        case .easy:
+            let days = prog.repetitions == 0 ? 3 : max(4, Int((Double(max(2, prog.intervalDays)) * prog.easeFactor * 1.35).rounded()))
+            return "安排 \(days) 天後再複習"
+        }
+    }
+
+    func recordSpeakingAccuracy(for word: VocabWord, accuracy: Int) {
+        var prog = progress(for: word)
+        prog.lastPracticedAt = Date()
+        if let best = prog.bestSpeakingAccuracy {
+            prog.bestSpeakingAccuracy = max(best, accuracy)
+        } else {
+            prog.bestSpeakingAccuracy = accuracy
+        }
+        progressMap[word.id.uuidString] = prog
+        persist()
+    }
+
+    func submitReinforceReview(for word: VocabWord, rating: ReviewRating) {
+        var prog = progress(for: word)
+        let now = Date()
+        prog.lastPracticedAt = now
+        prog.hasLearnedInStudy = true
+
+        switch rating {
+        case .again:
+            prog.repetitions = 0
+            prog.intervalDays = 0
+            prog.easeFactor = max(1.3, prog.easeFactor - 0.2)
+            prog.wrongCount += 1
+            prog.nextReviewDate = now
+        case .hard:
+            prog.repetitions = max(1, prog.repetitions)
+            prog.intervalDays = 1
+            prog.easeFactor = max(1.3, prog.easeFactor - 0.1)
+            prog.correctCount += 1
+            prog.nextReviewDate = Calendar.current.date(byAdding: .day, value: 1, to: now) ?? now
+        case .good:
+            if prog.repetitions == 0 {
+                prog.intervalDays = 1
+            } else if prog.repetitions == 1 {
+                prog.intervalDays = 4
+            } else {
+                prog.intervalDays = max(1, Int((Double(prog.intervalDays) * prog.easeFactor).rounded()))
+            }
+            prog.repetitions += 1
+            prog.correctCount += 1
+            prog.nextReviewDate = Calendar.current.date(byAdding: .day, value: prog.intervalDays, to: now) ?? now
+        case .easy:
+            if prog.repetitions == 0 {
+                prog.intervalDays = 3
+            } else {
+                prog.intervalDays = max(4, Int((Double(max(2, prog.intervalDays)) * prog.easeFactor * 1.35).rounded()))
+            }
+            prog.repetitions += 1
+            prog.easeFactor = min(3.0, prog.easeFactor + 0.15)
+            prog.correctCount += 1
+            prog.nextReviewDate = Calendar.current.date(byAdding: .day, value: prog.intervalDays, to: now) ?? now
+        }
+
+        progressMap[word.id.uuidString] = prog
+        sessionReviewedCount += 1
+        persist()
+
+        if rating == .again && reinforceQueue.count > 1 {
+            let insertAt = min(reinforceIndex + 3, reinforceQueue.count)
+            reinforceQueue.insert(word, at: insertAt)
+        }
+
+        if reinforceIndex + 1 < reinforceQueue.count {
+            reinforceIndex += 1
+        } else if isPracticingFocusedBatch {
+            isBatchDrillFinished = true
+        } else {
+            rebuildReinforceQueue()
+        }
+    }
+
+    // MARK: - 3. 詞庫管理與備份
+
+    func addCustomWord(
+        korean: String,
+        meaning: String,
+        romanization: String,
+        pronunciationNote: String,
+        exampleKorean: String,
+        exampleMeaning: String,
+        category: String
+    ) {
+        let trimmedKo = korean.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedMeaning = meaning.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKo.isEmpty, !trimmedMeaning.isEmpty else { return }
+
+        let cat = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        let word = VocabWord(
+            korean: trimmedKo,
+            romanization: romanization.trimmingCharacters(in: .whitespacesAndNewlines),
+            pronunciationNote: pronunciationNote.trimmingCharacters(in: .whitespacesAndNewlines),
+            meaning: trimmedMeaning,
+            exampleKorean: exampleKorean.trimmingCharacters(in: .whitespacesAndNewlines),
+            exampleMeaning: exampleMeaning.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: cat.isEmpty ? "自訂單字" : cat,
+            isCustom: true
+        )
+        customWords.insert(word, at: 0)
+        persist()
+        loadNextStudyBatch(prioritizeUnlearned: true)
+        if !isPracticingFocusedBatch {
+            rebuildReinforceQueue()
+        }
+    }
+
+    func deleteCustomWord(_ word: VocabWord) {
+        customWords.removeAll { $0.id == word.id }
+        progressMap.removeValue(forKey: word.id.uuidString)
+        persist()
+        loadNextStudyBatch(prioritizeUnlearned: true)
+        if !isPracticingFocusedBatch {
+            rebuildReinforceQueue()
+        }
+    }
+
+    /// Import lines in format: 韓文,中文[,羅馬拼音[,分類]] (comma or tab separated)
+    @discardableResult
+    func importWords(fromText rawText: String) -> Int {
+        let lines = rawText.components(separatedBy: .newlines)
+        var addedCount = 0
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+
+            let parts: [String]
+            if trimmed.contains("\t") {
+                parts = trimmed.components(separatedBy: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            } else {
+                parts = trimmed.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+
+            guard parts.count >= 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
+            let word = VocabWord(
+                korean: parts[0],
+                romanization: parts.count >= 3 ? parts[2] : "",
+                meaning: parts[1],
+                category: (parts.count >= 4 && !parts[3].isEmpty) ? parts[3] : "匯入單字",
+                isCustom: true
+            )
+            customWords.append(word)
+            addedCount += 1
+        }
+
+        if addedCount > 0 {
+            persist()
+            loadNextStudyBatch(prioritizeUnlearned: true)
+            if !isPracticingFocusedBatch {
+                rebuildReinforceQueue()
+            }
+        }
+        return addedCount
+    }
+
+    func exportCustomWordsText() -> String {
+        customWords.map { "\($0.korean),\($0.meaning),\($0.romanization),\($0.category)" }.joined(separator: "\n")
+    }
+
+    func exportFullBackupJSON() -> String? {
+        let payload = PersistedLearningData(customWords: customWords, progressByWordID: progressMap)
+        return storage.exportFullBackupJSON(settings: settings, learningData: payload)
+    }
+
+    func restoreFullBackupJSON(_ jsonText: String) -> Bool {
+        guard let backup = storage.importFullBackupJSON(jsonText) else {
+            return false
+        }
+        settings = backup.settings
+        customWords = backup.learningData.customWords
+        progressMap = backup.learningData.progressByWordID
+        persist()
+        loadNextStudyBatch(prioritizeUnlearned: true)
+        rebuildReinforceQueue()
+        return true
+    }
+
+    func resetAllProgress() {
+        progressMap.removeAll()
+        sessionReviewedCount = 0
+        persist()
+        loadNextStudyBatch(prioritizeUnlearned: true)
+        rebuildReinforceQueue()
+    }
+
+    private func persist() {
+        let payload = PersistedLearningData(customWords: customWords, progressByWordID: progressMap)
+        storage.saveLearningData(payload)
+    }
+}

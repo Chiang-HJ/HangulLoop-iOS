@@ -1,0 +1,231 @@
+import SwiftUI
+import UIKit
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: LearningStore
+    @EnvironmentObject private var speech: OfflineSpeechService
+
+    @State private var showRestoreSheet = false
+    @State private var showResetConfirm = false
+    @State private var alertTitle = ""
+    @State private var alertMessage = ""
+    @State private var showAlert = false
+
+    private let batchSizes = [3, 5, 8, 10]
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("離線語音引擎診斷") {
+                    statusRow(
+                        title: "韓語語音朗讀 (TTS)",
+                        ready: speech.hasKoreanTTSVoice,
+                        readyText: "已就緒（支援離線朗讀）",
+                        notReadyText: "未偵測到系統韓語聲音，請至 iOS 設定 → 輔助使用 → 語音內容下載韓語"
+                    )
+                    statusRow(
+                        title: "裝置端離線辨識 (ko-KR)",
+                        ready: speech.supportsOnDeviceKoreanSTT,
+                        readyText: "已就緒（飛航模式也能評分）",
+                        notReadyText: "尚未快取離線模型，請連網開啟備忘錄用韓文鍵盤麥克風聽寫一次"
+                    )
+                    statusRow(
+                        title: "麥克風與語音權限",
+                        ready: speech.micAuthorized && speech.speechAuthorized,
+                        readyText: "已授權",
+                        notReadyText: "尚未完整授權，點擊下方按鈕請求權限"
+                    )
+
+                    Button("請求權限並重新檢查") {
+                        Task {
+                            _ = await speech.requestPermissionsIfNeeded()
+                            speech.refreshCapabilities()
+                        }
+                    }
+                }
+
+                Section("學習與練習偏好（自動保存）") {
+                    Picker("單字學習每組詞數", selection: $store.settings.studyBatchSize) {
+                        ForEach(batchSizes, id: \.self) { size in
+                            Text("\(size) 個單字").tag(size)
+                        }
+                    }
+                    .onChange(of: store.settings.studyBatchSize) { _ in
+                        store.loadNextStudyBatch(prioritizeUnlearned: true)
+                    }
+
+                    Picker("強化記憶出題方式", selection: $store.settings.reinforcePromptMode) {
+                        ForEach(ReinforcePromptMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("韓語朗讀速度")
+                            Spacer()
+                            Text(String(format: "%.2f", store.settings.ttsRate))
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+                        Slider(value: $store.settings.ttsRate, in: 0.25...0.58, step: 0.02)
+                        Button("試聽目前語速：안녕하세요") {
+                            speech.speak("안녕하세요", rate: store.settings.ttsRate)
+                        }
+                        .font(.caption.weight(.semibold))
+                    }
+
+                    Toggle("單字背面顯示韓文例句", isOn: $store.settings.showExample)
+                    Toggle("若無離線辨識包，允許暫時連線辨識", isOn: $store.settings.allowOnlineSpeechFallback)
+                }
+
+                Section {
+                    HStack {
+                        Text("總單字數")
+                        Spacer()
+                        Text("\(store.allWords.count) 個（自訂 \(store.customWords.count)）")
+                            .foregroundColor(.secondary)
+                    }
+                    HStack {
+                        Text("已學習單字")
+                        Spacer()
+                        Text("\(store.learnedCount) 個")
+                            .foregroundColor(.secondary)
+                    }
+                    HStack {
+                        Text("已熟記（間隔 ≥ 14 天）")
+                        Spacer()
+                        Text("\(store.masteredCount) 個")
+                            .foregroundColor(.secondary)
+                    }
+
+                    Button {
+                        if let json = store.exportFullBackupJSON() {
+                            UIPasteboard.general.string = json
+                            alertTitle = "備份已複製"
+                            alertMessage = "已將所有自訂單字、複習進度與設定複製成 JSON，建議貼到備忘錄保存，換機或重簽重裝時可隨時還原。"
+                        } else {
+                            alertTitle = "備份失敗"
+                            alertMessage = "無法序列化學習進度。"
+                        }
+                        showAlert = true
+                    } label: {
+                        Label("一鍵複製完整備份 (JSON)", systemImage: "doc.on.doc")
+                    }
+
+                    Button {
+                        showRestoreSheet = true
+                    } label: {
+                        Label("貼上備份還原進度", systemImage: "arrow.down.doc")
+                    }
+
+                    Button(role: .destructive) {
+                        showResetConfirm = true
+                    } label: {
+                        Label("重置全部學習進度", systemImage: "trash")
+                    }
+                } header: {
+                    Text("進度統計與 Sideloadly 重裝防遺失備份")
+                } footer: {
+                    Text("只要用 Sideloadly 以相同 Bundle ID 覆蓋安裝，進度會自動保留；若過期刪除 App 重裝，可用上方 JSON 備份還原。")
+                }
+            }
+            .navigationTitle("設定與備份")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                speech.refreshCapabilities()
+            }
+            .sheet(isPresented: $showRestoreSheet) {
+                RestoreBackupSheet()
+                    .environmentObject(store)
+            }
+            .alert(alertTitle, isPresented: $showAlert) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(alertMessage)
+            }
+            .alert("確定重置進度嗎？", isPresented: $showResetConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("確定重置", role: .destructive) {
+                    store.resetAllProgress()
+                }
+            } message: {
+                Text("這會清除所有單字的複習紀錄與最佳發音分數（自訂單字本身會保留）。")
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    private func statusRow(title: String, ready: Bool, readyText: String, notReadyText: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                Spacer()
+                Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .foregroundColor(ready ? .green : .orange)
+            }
+            Text(ready ? readyText : notReadyText)
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct RestoreBackupSheet: View {
+    @EnvironmentObject private var store: LearningStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var jsonInput = ""
+    @State private var feedbackMessage: String?
+    @State private var isSuccess = false
+
+    var body: some View {
+        NavigationView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("請貼上先前複製的 JSON 備份內容：")
+                    .font(.subheadline.weight(.semibold))
+
+                TextEditor(text: $jsonInput)
+                    .font(.caption.monospaced())
+                    .padding(6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .stroke(Color.secondary.opacity(0.3), lineWidth: 1)
+                    )
+
+                if let msg = feedbackMessage {
+                    Text(msg)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(isSuccess ? .green : .red)
+                }
+
+                Button {
+                    if store.restoreFullBackupJSON(jsonInput) {
+                        isSuccess = true
+                        feedbackMessage = "還原成功！您的自訂單字與學習進度已回復。"
+                    } else {
+                        isSuccess = false
+                        feedbackMessage = "JSON 格式不正確，請確認貼入完整的備份文字。"
+                    }
+                } label: {
+                    Text("確認還原")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(jsonInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding()
+            .navigationTitle("還原備份")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { dismiss() }
+                }
+            }
+        }
+    }
+}
