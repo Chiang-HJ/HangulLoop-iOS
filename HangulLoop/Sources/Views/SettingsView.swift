@@ -19,9 +19,11 @@ struct SettingsView: View {
                 Section("離線語音引擎診斷") {
                     statusRow(
                         title: "韓語語音朗讀 (TTS)",
-                        ready: speech.hasKoreanTTSVoice,
-                        readyText: "已就緒（支援離線朗讀）",
-                        notReadyText: "未偵測到系統韓語聲音，請至 iOS 設定 → 輔助使用 → 語音內容下載韓語"
+                        ready: speech.hasHighQualityKoreanVoice,
+                        readyText: "已使用高品質人聲（\(speech.activeVoiceDisplayName)）",
+                        notReadyText: speech.hasKoreanTTSVoice
+                            ? "目前僅偵測到基礎壓縮音（\(speech.activeVoiceDisplayName)），聲音會偏生硬。建議至 iPhone「設定 → 輔助使用 → 朗讀內容 → 聲音 → 韓文」免費下載進階／優化音質（例如 Yuna 進階）。"
+                            : "未偵測到系統韓語聲音，請至 iPhone 設定 → 輔助使用 → 朗讀內容 → 聲音 下載韓語"
                     )
                     statusRow(
                         title: "裝置端離線辨識 (ko-KR)",
@@ -60,7 +62,16 @@ struct SettingsView: View {
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    if !speech.availableKoreanVoices.isEmpty {
+                        Picker("韓語發音人聲", selection: $store.settings.preferredVoiceIdentifier) {
+                            Text("自動挑最高音質").tag("")
+                            ForEach(speech.availableKoreanVoices) { voice in
+                                Text("\(voice.name)（\(voice.qualityLabel)）").tag(voice.id)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("韓語朗讀速度")
                             Spacer()
@@ -68,9 +79,17 @@ struct SettingsView: View {
                                 .font(.caption.monospaced())
                                 .foregroundColor(.secondary)
                         }
-                        Slider(value: $store.settings.ttsRate, in: 0.25...0.58, step: 0.02)
-                        Button("試聽目前語速：안녕하세요") {
-                            speech.speak("안녕하세요", rate: store.settings.ttsRate)
+                        Slider(value: $store.settings.ttsRate, in: 0.30...0.58, step: 0.02)
+                        HStack(spacing: 8) {
+                            Button("慢速(0.40)") { store.settings.ttsRate = 0.40 }
+                            Button("自然(0.49)") { store.settings.ttsRate = 0.49 }
+                            Button("流暢(0.54)") { store.settings.ttsRate = 0.54 }
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.bordered)
+
+                        Button("試聽：안녕하세요, 감사합니다") {
+                            speech.speak("안녕하세요, 감사합니다", rate: store.settings.ttsRate)
                         }
                         .font(.caption.weight(.semibold))
                     }

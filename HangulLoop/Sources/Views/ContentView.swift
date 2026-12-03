@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var store: LearningStore
+    @EnvironmentObject private var speech: OfflineSpeechService
 
     var body: some View {
         TabView(selection: $store.selectedTab) {
@@ -34,6 +35,12 @@ struct ContentView: View {
                     Label("設定", systemImage: "gearshape.fill")
                 }
                 .tag(4)
+        }
+        .onAppear {
+            speech.preferredVoiceIdentifier = store.settings.preferredVoiceIdentifier
+        }
+        .onChange(of: store.settings.preferredVoiceIdentifier) { newID in
+            speech.preferredVoiceIdentifier = newID
         }
     }
 }

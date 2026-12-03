@@ -148,7 +148,8 @@ enum ReinforcePoolMode: String, CaseIterable, Identifiable, Codable {
 
 struct StudySettings: Codable, Equatable {
     var studyBatchSize: Int = 5
-    var ttsRate: Float = 0.42
+    var ttsRate: Float = 0.48
+    var preferredVoiceIdentifier: String = ""
     var showExample: Bool = true
     var allowOnlineSpeechFallback: Bool = false
     var reinforcePromptMode: ReinforcePromptMode = .stepped
@@ -161,7 +162,8 @@ struct StudySettings: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         studyBatchSize = try c.decodeIfPresent(Int.self, forKey: .studyBatchSize) ?? 5
-        ttsRate = try c.decodeIfPresent(Float.self, forKey: .ttsRate) ?? 0.42
+        ttsRate = try c.decodeIfPresent(Float.self, forKey: .ttsRate) ?? 0.48
+        preferredVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredVoiceIdentifier) ?? ""
         showExample = try c.decodeIfPresent(Bool.self, forKey: .showExample) ?? true
         allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
         reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .stepped

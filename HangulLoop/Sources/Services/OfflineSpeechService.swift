@@ -2,6 +2,13 @@ import AVFoundation
 import Foundation
 import Speech
 
+struct KoreanVoiceOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let qualityLabel: String
+    let qualityRank: Int
+}
+
 @MainActor
 final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     @Published var isSpeaking = false
@@ -13,11 +20,14 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     @Published var statusMessage: String?
     @Published var errorMessage: String?
     @Published var lastResult: SpeechComparisonResult?
+    @Published var preferredVoiceIdentifier: String = ""
 
     @Published private(set) var speechAuthorized = false
     @Published private(set) var micAuthorized = false
     @Published private(set) var supportsOnDeviceKoreanSTT = false
     @Published private(set) var hasKoreanTTSVoice = false
+    @Published private(set) var availableKoreanVoices: [KoreanVoiceOption] = []
+    @Published private(set) var hasHighQualityKoreanVoice = false
 
     private let synthesizer = AVSpeechSynthesizer()
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
@@ -48,7 +58,58 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         speechAuthorized = SFSpeechRecognizer.authorizationStatus() == .authorized
         micAuthorized = AVAudioSession.sharedInstance().recordPermission == .granted
         supportsOnDeviceKoreanSTT = speechRecognizer?.supportsOnDeviceRecognition ?? false
-        hasKoreanTTSVoice = !AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("ko") }.isEmpty
+
+        let koVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("ko") }
+        let options = koVoices.map { voice -> KoreanVoiceOption in
+            let rank: Int
+            let label: String
+            if #available(iOS 16.0, *), voice.quality == .premium {
+                rank = 3
+                label = "進階自然 (Premium)"
+            } else if voice.quality == .enhanced {
+                rank = 2
+                label = "優化音質 (Enhanced)"
+            } else {
+                rank = 1
+                label = "基礎壓縮 (預設)"
+            }
+            return KoreanVoiceOption(id: voice.identifier, name: voice.name, qualityLabel: label, qualityRank: rank)
+        }.sorted { lhs, rhs in
+            if lhs.qualityRank != rhs.qualityRank {
+                return lhs.qualityRank > rhs.qualityRank
+            }
+            return lhs.name < rhs.name
+        }
+
+        availableKoreanVoices = options
+        hasKoreanTTSVoice = !options.isEmpty
+        hasHighQualityKoreanVoice = options.contains { $0.qualityRank >= 2 }
+    }
+
+    private func resolveBestKoreanVoice() -> AVSpeechSynthesisVoice? {
+        if !preferredVoiceIdentifier.isEmpty,
+           let chosen = AVSpeechSynthesisVoice(identifier: preferredVoiceIdentifier) {
+            return chosen
+        }
+        let koVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("ko") }
+        if #available(iOS 16.0, *),
+           let premium = koVoices.first(where: { $0.quality == .premium }) {
+            return premium
+        }
+        if let enhanced = koVoices.first(where: { $0.quality == .enhanced }) {
+            return enhanced
+        }
+        return koVoices.first ?? AVSpeechSynthesisVoice(language: "ko-KR")
+    }
+
+    var activeVoiceDisplayName: String {
+        if let opt = availableKoreanVoices.first(where: { $0.id == preferredVoiceIdentifier }) {
+            return "\(opt.name) · \(opt.qualityLabel)"
+        }
+        if let best = availableKoreanVoices.first {
+            return "\(best.name) · \(best.qualityLabel)"
+        }
+        return "系統預設 ko-KR"
     }
 
     func requestPermissionsIfNeeded() async -> Bool {
@@ -110,9 +171,11 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         }
 
         let utterance = AVSpeechUtterance(string: cleaned)
-        utterance.voice = AVSpeechSynthesisVoice(language: "ko-KR")
+        utterance.voice = resolveBestKoreanVoice()
         utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         utterance.pitchMultiplier = 1.0
+        utterance.preUtteranceDelay = 0.03
+        utterance.volume = 1.0
 
         isSpeaking = true
         synthesizer.speak(utterance)
