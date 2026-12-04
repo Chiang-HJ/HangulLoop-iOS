@@ -4,6 +4,7 @@ struct SpeechCheckPanel: View {
     let targetText: String
     let phoneticTarget: String?
     let showStandardButton: Bool
+    let preferBundled40Pack: Bool
     let onEvaluated: ((SpeechComparisonResult) -> Void)?
 
     @EnvironmentObject private var store: LearningStore
@@ -13,11 +14,13 @@ struct SpeechCheckPanel: View {
         targetText: String,
         phoneticTarget: String? = nil,
         showStandardButton: Bool = true,
+        preferBundled40Pack: Bool = false,
         onEvaluated: ((SpeechComparisonResult) -> Void)? = nil
     ) {
         self.targetText = targetText
         self.phoneticTarget = phoneticTarget
         self.showStandardButton = showStandardButton
+        self.preferBundled40Pack = preferBundled40Pack
         self.onEvaluated = onEvaluated
     }
 
@@ -29,7 +32,7 @@ struct SpeechCheckPanel: View {
                 if showStandardButton {
                     Button {
                         AppHaptics.lightTap()
-                        speech.speak(targetText, rate: store.settings.ttsRate)
+                        speech.speak(targetText, rate: store.settings.ttsRate, preferBundled40Pack: preferBundled40Pack)
                     } label: {
                         GoogleIconLabel(title: "聽標準音", icon: "gicon_volume_up", size: 17)
                             .font(.subheadline.weight(.semibold))

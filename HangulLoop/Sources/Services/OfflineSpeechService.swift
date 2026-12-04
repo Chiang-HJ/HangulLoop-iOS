@@ -39,6 +39,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var audioPlayer: AVAudioPlayer?
+    private var bundledAudioPlayer: AVAudioPlayer?
 
     private let audioWriteQueue = DispatchQueue(label: "com.hangulloop.audioWrite")
     private let audioFileWriter = AudioFileWriter()
@@ -217,7 +218,102 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         synthesizer = fresh
     }
 
-    func speak(_ text: String, rate: Float) {
+    // MARK: - Bundled 40-Letter Studio Audio Pack
+
+    nonisolated static let standardHangulAudioMap: [String: String] = [
+        // 14 Basic Consonants
+        "가": "ha_c_ga",
+        "나": "ha_c_na",
+        "다": "ha_c_da",
+        "라": "ha_c_ra",
+        "마": "ha_c_ma",
+        "바": "ha_c_ba",
+        "사": "ha_c_sa",
+        "아": "ha_c_a",
+        "자": "ha_c_ja",
+        "차": "ha_c_cha",
+        "카": "ha_c_ka",
+        "타": "ha_c_ta",
+        "파": "ha_c_pa",
+        "하": "ha_c_ha",
+        // 5 Double Consonants
+        "까": "ha_dc_kka",
+        "따": "ha_dc_tta",
+        "빠": "ha_dc_ppa",
+        "싸": "ha_dc_ssa",
+        "짜": "ha_dc_jja",
+        // 9 Remaining Basic Vowels ("아" shares ha_c_a)
+        "야": "ha_v_ya",
+        "어": "ha_v_eo",
+        "여": "ha_v_yeo",
+        "오": "ha_v_o",
+        "요": "ha_v_yo",
+        "우": "ha_v_u",
+        "유": "ha_v_yu",
+        "으": "ha_v_eu",
+        "이": "ha_v_i",
+        // 11 Compound Vowels
+        "애": "ha_cv_ae",
+        "얘": "ha_cv_yae",
+        "에": "ha_cv_e",
+        "예": "ha_cv_ye",
+        "와": "ha_cv_wa",
+        "왜": "ha_cv_wae",
+        "외": "ha_cv_oe",
+        "워": "ha_cv_wo",
+        "웨": "ha_cv_we",
+        "위": "ha_cv_wi",
+        "의": "ha_cv_ui",
+        // 7 Batchim Representative Examples
+        "책": "ha_bat_chaek",
+        "눈": "ha_bat_nun",
+        "옷": "ha_bat_ot",
+        "물": "ha_bat_mul",
+        "밤": "ha_bat_bam",
+        "밥": "ha_bat_bap",
+        "방": "ha_bat_bang",
+        // 3 Sound Change Rules
+        "일어나다": "ha_rule_il",
+        "감사합니다": "ha_rule_gam",
+        "좋다": "ha_rule_jo"
+    ]
+
+    nonisolated static func bundledHangulAudioURL(for text: String) -> URL? {
+        guard let resourceName = standardHangulAudioMap[text] else { return nil }
+        return Bundle.main.url(forResource: resourceName, withExtension: "m4a", subdirectory: "HangulAudio")
+            ?? Bundle.main.url(forResource: resourceName, withExtension: "m4a")
+    }
+
+    private func playBundledHangulAudioIfAvailable(for text: String, rate: Float) -> Bool {
+        guard let url = Self.bundledHangulAudioURL(for: text) else { return false }
+        do {
+            let player = try AVAudioPlayer(contentsOf: url)
+            player.delegate = self
+            if rate < 0.42 {
+                player.enableRate = true
+                player.rate = 0.88
+            } else if rate > 0.53 {
+                player.enableRate = true
+                player.rate = 1.08
+            }
+            player.prepareToPlay()
+            if player.play() {
+                bundledAudioPlayer = player
+                isSpeaking = true
+                return true
+            }
+        } catch {
+            bundledAudioPlayer = nil
+        }
+        return false
+    }
+
+    private func stopBundledAudio() {
+        bundledAudioPlayer?.stop()
+        bundledAudioPlayer = nil
+    }
+
+    func speak(_ text: String, rate: Float, preferBundled40Pack: Bool = false) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
 
@@ -227,9 +323,14 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         stopOwnVoicePlayback()
         WordAudioBookPlayer.shared.pausePlaybackIfActive()
         SupertonicPlaybackController.shared.stop()
+        stopBundledAudio()
 
         Self.activatePlaybackAudioSession()
         resetSynthesizerForFreshUtterance()
+
+        if preferBundled40Pack, playBundledHangulAudioIfAvailable(for: cleaned, rate: rate) {
+            return
+        }
 
         let playWithAppleTTS = { [weak self] in
             guard let self = self else { return }
@@ -269,6 +370,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     }
 
     func stopSpeaking() {
+        stopBundledAudio()
         SupertonicPlaybackController.shared.stop()
         resetSynthesizerForFreshUtterance()
         isSpeaking = false
@@ -588,8 +690,25 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            guard let self = self, self.audioPlayer === player else { return }
-            self.isPlayingOwnVoice = false
+            guard let self = self else { return }
+            if self.audioPlayer === player {
+                self.isPlayingOwnVoice = false
+            } else if self.bundledAudioPlayer === player {
+                self.bundledAudioPlayer = nil
+                self.isSpeaking = false
+            }
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            if self.audioPlayer === player {
+                self.isPlayingOwnVoice = false
+            } else if self.bundledAudioPlayer === player {
+                self.bundledAudioPlayer = nil
+                self.isSpeaking = false
+            }
         }
     }
 

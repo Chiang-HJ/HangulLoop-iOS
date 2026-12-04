@@ -142,7 +142,7 @@ struct AlphabetView: View {
                             Button {
                                 AppHaptics.selection()
                                 selectedLetter = letter
-                                speech.speak(letter.sampleSyllable, rate: store.settings.ttsRate)
+                                speech.speak(letter.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                             } label: {
                                 VStack(spacing: 2) {
                                     Text(letter.symbol)
@@ -181,7 +181,7 @@ struct AlphabetView: View {
             HStack(spacing: 14) {
                 Button {
                     AppHaptics.lightTap()
-                    speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate)
+                    speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                 } label: {
                     VStack(spacing: 3) {
                         Text(selectedLetter.symbol)
@@ -242,7 +242,7 @@ struct AlphabetView: View {
                 character: selectedLetter.symbol,
                 strokeGuide: selectedLetter.strokeGuide
             ) {
-                speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate)
+                speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
             }
 
             HStack {
@@ -290,7 +290,7 @@ struct AlphabetView: View {
         guard let idx = list.firstIndex(where: { $0.id == selectedLetter.id }) else { return }
         let nextIdx = (idx + offset + list.count) % list.count
         selectedLetter = list[nextIdx]
-        speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate)
+        speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
     }
 
     private func structureConceptCard(theme th: AppThemePalette) -> some View {
@@ -373,7 +373,7 @@ struct AlphabetView: View {
     private func contrastChip(label: String, spoken: String, color: Color, theme th: AppThemePalette) -> some View {
         Button {
             AppHaptics.lightTap()
-            speech.speak(spoken, rate: store.settings.ttsRate)
+            speech.speak(spoken, rate: store.settings.ttsRate, preferBundled40Pack: true)
         } label: {
             HStack(spacing: 3) {
                 GoogleIcon(name: "gicon_volume_up", size: 11, color: color)
@@ -417,7 +417,7 @@ struct AlphabetView: View {
             VStack(spacing: 12) {
                 HStack(spacing: 16) {
                     Button {
-                        speech.speak(composedSyllable, rate: store.settings.ttsRate)
+                        speech.speak(composedSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                     } label: {
                         Text(composedSyllable)
                             .font(.system(size: 64, weight: .bold))
@@ -445,7 +445,7 @@ struct AlphabetView: View {
                     Spacer()
                 }
 
-                SpeechCheckPanel(targetText: composedSyllable)
+                SpeechCheckPanel(targetText: composedSyllable, preferBundled40Pack: true)
             }
             .padding(14)
             .background(th.card)
@@ -463,7 +463,7 @@ struct AlphabetView: View {
                         let isSel = builderInitialIndex == item.jamoIndex
                         Button {
                             builderInitialIndex = item.jamoIndex
-                            speech.speak(composedSyllable, rate: store.settings.ttsRate)
+                            speech.speak(composedSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             Text(item.symbol)
                                 .font(.title3.weight(.bold))
@@ -490,7 +490,7 @@ struct AlphabetView: View {
                         let isSel = builderMedialIndex == item.jamoIndex
                         Button {
                             builderMedialIndex = item.jamoIndex
-                            speech.speak(composedSyllable, rate: store.settings.ttsRate)
+                            speech.speak(composedSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             Text(item.symbol)
                                 .font(.title3.weight(.bold))
@@ -517,7 +517,7 @@ struct AlphabetView: View {
                         let isSel = builderBatchimOptionIndex == idx
                         Button {
                             builderBatchimOptionIndex = idx
-                            speech.speak(composedSyllable, rate: store.settings.ttsRate)
+                            speech.speak(composedSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             Text(option.label)
                                 .font(.caption.weight(.semibold))
@@ -565,7 +565,7 @@ struct AlphabetView: View {
                         }
                         Spacer()
                         Button {
-                            speech.speak(rule.exampleWritten, rate: store.settings.ttsRate)
+                            speech.speak(rule.exampleWritten, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 14)
                                 .font(.caption.weight(.semibold))
@@ -614,7 +614,7 @@ struct AlphabetView: View {
                             .foregroundColor(th.textSecondary)
                         Spacer()
                         Button {
-                            speech.speak(wordOnly, rate: store.settings.ttsRate)
+                            speech.speak(wordOnly, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             GoogleIconLabel(title: "聽示範", icon: "gicon_volume_up", size: 14)
                                 .font(.caption.weight(.semibold))
@@ -658,7 +658,7 @@ struct AlphabetView: View {
                     .foregroundColor(th.textPrimary)
 
                 Button {
-                    speech.speak(quizTarget.sampleSyllable, rate: store.settings.ttsRate)
+                    speech.speak(quizTarget.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                 } label: {
                     GoogleIconLabel(title: "播放題目發音", icon: "gicon_volume_up", size: 19)
                         .font(.title3.weight(.semibold))
@@ -761,7 +761,7 @@ struct AlphabetView: View {
         quizTarget = target
         quizOptions = choices
         if autoPlay {
-            speech.speak(target.sampleSyllable, rate: store.settings.ttsRate)
+            speech.speak(target.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
         }
     }
 
