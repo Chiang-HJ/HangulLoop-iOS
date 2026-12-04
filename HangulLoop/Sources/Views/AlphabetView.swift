@@ -798,27 +798,40 @@ struct AlphabetView: View {
                             .frame(width: 54, alignment: .leading)
                             .foregroundColor(th.textPrimary)
 
-                        Button {
-                            guard !entry.nativeKo.hasPrefix("—") else { return }
-                            AppHaptics.lightTap()
-                            let spoken = entry.nativeKo.components(separatedBy: " ").first ?? entry.nativeKo
-                            speech.speak(spoken, rate: store.settings.ttsRate)
-                        } label: {
+                        if entry.nativeKo.hasPrefix("—") {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(entry.nativeKo)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(entry.nativeKo.hasPrefix("—") ? th.textSecondary : th.primary)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(th.textSecondary.opacity(0.65))
                                 Text(entry.nativeRom)
                                     .font(.caption2.monospaced())
-                                    .foregroundColor(th.textSecondary)
+                                    .foregroundColor(th.textSecondary.opacity(0.5))
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 6)
                             .padding(.horizontal, 8)
-                            .background(th.cardAlt)
-                            .cornerRadius(8)
+                        } else {
+                            Button {
+                                AppHaptics.lightTap()
+                                let spoken = entry.nativeKo.components(separatedBy: " ").first ?? entry.nativeKo
+                                speech.speak(spoken, rate: store.settings.ttsRate)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(entry.nativeKo)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(th.primary)
+                                    Text(entry.nativeRom)
+                                        .font(.caption2.monospaced())
+                                        .foregroundColor(th.textSecondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6)
+                                .padding(.horizontal, 8)
+                                .background(th.cardAlt)
+                                .cornerRadius(8)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
 
                         Button {
                             AppHaptics.lightTap()

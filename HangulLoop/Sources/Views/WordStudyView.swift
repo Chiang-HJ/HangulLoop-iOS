@@ -236,97 +236,101 @@ struct WordStudyView: View {
 
         return ZStack {
             VStack(spacing: 0) {
-                // Upper Zone: Tap Korean word to hear M1 voice & reveal romanization
-                Button {
-                    AppHaptics.lightTap()
-                    speech.speak(word.korean, rate: store.settings.ttsRate)
-                    withAnimation(.easeInOut(duration: 0.16)) {
-                        showRomanization = true
-                    }
-                } label: {
-                    VStack(spacing: 10) {
-                        HStack(spacing: 8) {
-                            Text("\(word.level) · \(word.category)")
-                                .font(.caption2.weight(.bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(lvlColor.opacity(0.14))
-                                .foregroundColor(lvlColor)
-                                .cornerRadius(7)
-
-                            Spacer()
-
-                            HStack(spacing: 4) {
-                                GoogleIcon(name: "gicon_volume_up", size: 13, color: th.textSecondary)
-                                Text(SupertonicModelManager.shared.isModelReady ? store.settings.supertonicVoiceStyle : "TTS")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundColor(th.textSecondary)
-                            }
+                // Upper Zone: Card header (star button kept outside speak button to avoid nested Buttons)
+                VStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text("\(word.level) · \(word.category)")
+                            .font(.caption2.weight(.bold))
                             .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(th.chipBackground)
-                            .cornerRadius(10)
+                            .padding(.vertical, 4)
+                            .background(lvlColor.opacity(0.14))
+                            .foregroundColor(lvlColor)
+                            .cornerRadius(7)
 
-                            Button {
-                                AppHaptics.selection()
-                                store.toggleFavorite(word)
-                            } label: {
-                                GoogleIcon(
-                                    name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
-                                    size: 20,
-                                    color: store.isFavorite(word) ? th.accent : th.textSecondary
-                                )
-                            }
-                            .buttonStyle(.plain)
+                        Spacer()
+
+                        HStack(spacing: 4) {
+                            GoogleIcon(name: "gicon_volume_up", size: 13, color: th.textSecondary)
+                            Text(SupertonicModelManager.shared.isModelReady ? store.settings.supertonicVoiceStyle : "TTS")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundColor(th.textSecondary)
                         }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(th.chipBackground)
+                        .cornerRadius(10)
 
-                        Spacer(minLength: 10)
-
-                        Text(word.korean)
-                            .font(.system(size: 44, weight: .bold))
-                            .foregroundColor(th.textPrimary)
-                            .multilineTextAlignment(.center)
-
-                        if showRomanization {
-                            VStack(spacing: 4) {
-                                if !word.romanization.isEmpty {
-                                    Text("[\(word.romanization)]")
-                                        .font(.title3.monospaced().weight(.semibold))
-                                        .foregroundColor(th.primary)
-                                }
-                                if !word.pronunciationNote.isEmpty {
-                                    Text(word.pronunciationNote)
-                                        .font(.caption)
-                                        .foregroundColor(th.warning)
-                                        .multilineTextAlignment(.center)
-                                }
-                            }
-                            .transition(.opacity)
-                        } else {
-                            HStack(spacing: 5) {
-                                GoogleIcon(name: "gicon_volume_up", size: 13, color: th.textSecondary)
-                                Text("點擊韓文播放發音與羅馬拼音")
-                                    .font(.caption)
-                                    .foregroundColor(th.textSecondary)
-                            }
+                        Button {
+                            AppHaptics.selection()
+                            store.toggleFavorite(word)
+                        } label: {
+                            GoogleIcon(
+                                name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
+                                size: 20,
+                                color: store.isFavorite(word) ? th.accent : th.textSecondary
+                            )
                         }
-
-                        Spacer(minLength: 8)
+                        .buttonStyle(.plain)
                     }
-                    .padding(18)
-                    .frame(maxWidth: .infinity, minHeight: 190)
-                    .contentShape(Rectangle())
+                    .padding([.horizontal, .top], 18)
+
+                    Button {
+                        AppHaptics.lightTap()
+                        speech.speak(word.korean, rate: store.settings.ttsRate)
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showRomanization = true
+                        }
+                    } label: {
+                        VStack(spacing: 10) {
+                            Spacer(minLength: 6)
+
+                            Text(word.korean)
+                                .font(.system(size: 44, weight: .bold))
+                                .foregroundColor(th.textPrimary)
+                                .multilineTextAlignment(.center)
+
+                            if showRomanization {
+                                VStack(spacing: 4) {
+                                    if !word.romanization.isEmpty {
+                                        Text("[\(word.romanization)]")
+                                            .font(.title3.monospaced().weight(.semibold))
+                                            .foregroundColor(th.primary)
+                                    }
+                                    if !word.pronunciationNote.isEmpty {
+                                        Text(word.pronunciationNote)
+                                            .font(.caption)
+                                            .foregroundColor(th.warning)
+                                            .multilineTextAlignment(.center)
+                                    }
+                                }
+                                .transition(.opacity)
+                            } else {
+                                HStack(spacing: 5) {
+                                    GoogleIcon(name: "gicon_volume_up", size: 13, color: th.textSecondary)
+                                    Text("點擊韓文播放發音與羅馬拼音")
+                                        .font(.caption)
+                                        .foregroundColor(th.textSecondary)
+                                }
+                            }
+
+                            Spacer(minLength: 8)
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, minHeight: 150)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
 
                 Rectangle()
                     .fill(th.border)
                     .frame(height: 1)
                     .padding(.horizontal, 16)
 
-                // Lower Zone: Tap to reveal Chinese meaning & example
-                VStack(spacing: 12) {
-                    if isFlipped {
+                // Lower Zone: Closed state is a tap Button; open state avoids outer onTapGesture so inner speak Button never gets swallowed
+                if isFlipped {
+                    VStack(spacing: 12) {
                         Text(word.meaning)
                             .font(.title2.weight(.bold))
                             .foregroundColor(th.textPrimary)
@@ -342,27 +346,48 @@ struct WordStudyView: View {
                         WordMemoryAndHighlighterCard(word: word) { text in
                             speech.speak(text, rate: store.settings.ttsRate)
                         }
-                    } else {
-                        Spacer(minLength: 18)
-                        GoogleIcon(name: "gicon_touch_app", size: 22, color: th.textSecondary)
-                        Text("點擊此區查看中文與例句")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundColor(th.textSecondary)
-                        Spacer(minLength: 18)
-                    }
 
-                    Text("左右滑動切換卡片 · 點擊韓文重複發音")
-                        .font(.caption2)
-                        .foregroundColor(th.textSecondary.opacity(0.8))
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity, minHeight: 185)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    AppHaptics.selection()
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.84)) {
-                        isFlipped.toggle()
+                        Button {
+                            AppHaptics.selection()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.84)) {
+                                isFlipped = false
+                            }
+                        } label: {
+                            Text("收起中文與例句")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundColor(th.textSecondary)
+                                .padding(.vertical, 4)
+                                .padding(.horizontal, 12)
+                                .background(th.cardAlt)
+                                .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, minHeight: 185)
+                } else {
+                    Button {
+                        AppHaptics.selection()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.84)) {
+                            isFlipped = true
+                        }
+                    } label: {
+                        VStack(spacing: 12) {
+                            Spacer(minLength: 18)
+                            GoogleIcon(name: "gicon_touch_app", size: 22, color: th.textSecondary)
+                            Text("點擊此區查看中文與例句")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(th.textSecondary)
+                            Spacer(minLength: 18)
+                            Text("左右滑動切換卡片 · 點擊韓文重複發音")
+                                .font(.caption2)
+                                .foregroundColor(th.textSecondary.opacity(0.8))
+                        }
+                        .padding(18)
+                        .frame(maxWidth: .infinity, minHeight: 185)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .background(th.card)

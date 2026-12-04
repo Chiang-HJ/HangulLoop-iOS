@@ -64,7 +64,7 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
 
     // MARK: - Audio Engines & Concurrency Control
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private var synthesizer = AVSpeechSynthesizer()
     private var avPlayer: AVAudioPlayer?
     private var silentWavCache: [Int: Data] = [:]
 
@@ -405,9 +405,8 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
 
     private func speakWithSystemTTS(text: String, isKorean: Bool, token: UUID) {
         guard token == stepGeneration, isPlaying else { return }
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
+        resetSystemSynthesizer()
+        activateBackgroundAudioSession()
 
         let utterance = AVSpeechUtterance(string: text)
         if isKorean {
@@ -425,7 +424,7 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
             )
             utterance.rate = min(max(chineseRate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         }
-        utterance.preUtteranceDelay = 0.03
+        utterance.preUtteranceDelay = 0.0
         utterance.volume = 1.0
         synthesizer.speak(utterance)
     }
@@ -513,6 +512,16 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         }
     }
 
+    private func resetSystemSynthesizer() {
+        synthesizer.delegate = nil
+        if synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
+        let fresh = AVSpeechSynthesizer()
+        fresh.delegate = self
+        synthesizer = fresh
+    }
+
     private func stopStepExecutionOnly() {
         stepGeneration = UUID()
         synthTask?.cancel()
@@ -521,9 +530,7 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         prebufferTask = nil
         avPlayer?.stop()
         avPlayer = nil
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
+        resetSystemSynthesizer()
     }
 
     // MARK: - AVAudioPlayerDelegate & AVSpeechSynthesizerDelegate
@@ -546,7 +553,7 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
-            guard let self = self else { return }
+            guard let self = self, self.synthesizer === synthesizer else { return }
             self.completeStep(for: self.stepGeneration)
         }
     }

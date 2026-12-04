@@ -33,7 +33,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     @Published private(set) var availableChineseVoices: [KoreanVoiceOption] = []
     @Published private(set) var hasHighQualityKoreanVoice = false
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private var synthesizer = AVSpeechSynthesizer()
     private let speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))
     private var audioEngine = AVAudioEngine()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -73,9 +73,20 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         hasHighQualityKoreanVoice = options.contains { $0.qualityRank >= 2 }
     }
 
+    private static let excludedNoveltyVoiceNames: Set<String> = [
+        "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos",
+        "Eddy", "Flo", "Good News", "Grandma", "Grandpa", "Jester", "Kathy",
+        "Organ", "Ralph", "Reed", "Rocko", "Sandy", "Shelley", "Superstar",
+        "Trinoids", "Whisper", "Wobble", "Zarvox"
+    ]
+
+    private static func isStandardVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
+        !excludedNoveltyVoiceNames.contains { voice.name.contains($0) }
+    }
+
     nonisolated static func discoverVoices(prefixes: [String]) -> [KoreanVoiceOption] {
         let filtered = AVSpeechSynthesisVoice.speechVoices().filter { voice in
-            prefixes.contains { voice.language.hasPrefix($0) }
+            prefixes.contains { voice.language.hasPrefix($0) } && isStandardVoice(voice)
         }
         return filtered.map { voice -> KoreanVoiceOption in
             let rank: Int
@@ -114,7 +125,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             return chosen
         }
         let matching = AVSpeechSynthesisVoice.speechVoices().filter { voice in
-            prefixes.contains { voice.language.hasPrefix($0) }
+            prefixes.contains { voice.language.hasPrefix($0) } && isStandardVoice(voice)
         }
         let ordered = matching.sorted { lhs, rhs in
             let lhsTW = lhs.language == "zh-TW"
@@ -130,6 +141,16 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             return enhanced
         }
         return ordered.first ?? AVSpeechSynthesisVoice(language: fallbackLanguage)
+    }
+
+    nonisolated static func activatePlaybackAudioSession() {
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            // Best-effort speaker routing
+        }
     }
 
     private func resolveBestKoreanVoice() -> AVSpeechSynthesisVoice? {
@@ -187,6 +208,16 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
     // MARK: - Offline Korean TTS
 
+    private func resetSynthesizerForFreshUtterance() {
+        synthesizer.delegate = nil
+        if synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
+        let fresh = AVSpeechSynthesizer()
+        fresh.delegate = self
+        synthesizer = fresh
+    }
+
     func speak(_ text: String, rate: Float) {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return }
@@ -198,25 +229,19 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         WordAudioBookPlayer.shared.pausePlaybackIfActive()
         SupertonicPlaybackController.shared.stop()
 
-        do {
-            let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try session.setActive(true)
-        } catch {
-            // Continue attempting synthesis even if session customization returns a warning.
-        }
-
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
+        Self.activatePlaybackAudioSession()
+        resetSynthesizerForFreshUtterance()
 
         let playWithAppleTTS = { [weak self] in
             guard let self = self else { return }
+            Self.activatePlaybackAudioSession()
+            self.resetSynthesizerForFreshUtterance()
+
             let utterance = AVSpeechUtterance(string: cleaned)
-            utterance.voice = self.resolveBestKoreanVoice()
+            utterance.voice = self.resolveBestKoreanVoice() ?? AVSpeechSynthesisVoice(language: "ko-KR")
             utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
             utterance.pitchMultiplier = 1.0
-            utterance.preUtteranceDelay = 0.03
+            utterance.preUtteranceDelay = 0.0
             utterance.volume = 1.0
 
             self.isSpeaking = true
@@ -246,21 +271,21 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
     func stopSpeaking() {
         SupertonicPlaybackController.shared.stop()
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
+        resetSynthesizerForFreshUtterance()
         isSpeaking = false
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
-            self?.isSpeaking = false
+            guard let self = self, self.synthesizer === synthesizer else { return }
+            self.isSpeaking = false
         }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
         Task { @MainActor [weak self] in
-            self?.isSpeaking = false
+            guard let self = self, self.synthesizer === synthesizer else { return }
+            self.isSpeaking = false
         }
     }
 
@@ -564,7 +589,8 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            self?.isPlayingOwnVoice = false
+            guard let self = self, self.audioPlayer === player else { return }
+            self.isPlayingOwnVoice = false
         }
     }
 

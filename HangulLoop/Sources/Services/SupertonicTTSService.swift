@@ -63,6 +63,14 @@ private final class SupertonicUnicodeProcessor {
             ("–", "-"),
             ("‑", "-"),
             ("—", "-"),
+            ("·", ", "),
+            ("・", ", "),
+            ("~", ", "),
+            ("〜", ", "),
+            ("（", ", "),
+            ("）", " "),
+            ("(", ", "),
+            (")", " "),
             ("_", " "),
             ("\u{201C}", "\""),
             ("\u{201D}", "\""),
@@ -105,6 +113,20 @@ private final class SupertonicUnicodeProcessor {
         text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
+        // Strip any remaining unmapped code units before wrapping with language tags
+        let mappedScalars = text.unicodeScalars.filter { scalar in
+            for unit in String(scalar).utf16 {
+                let code = Int(unit)
+                if code < 0 || code >= indexer.count || indexer[code] < 0 {
+                    return false
+                }
+            }
+            return true
+        }
+        text = String(String.UnicodeScalarView(mappedScalars))
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
         if text.isEmpty {
             return ""
         }
@@ -128,7 +150,10 @@ private final class SupertonicUnicodeProcessor {
         for unit in processed.utf16 {
             let code = Int(unit)
             if code >= 0 && code < indexer.count {
-                ids.append(indexer[code])
+                let mapped = indexer[code]
+                if mapped >= 0 {
+                    ids.append(mapped)
+                }
             }
         }
         return ids
@@ -186,7 +211,10 @@ actor SupertonicInferenceEngine {
 
         try FileManager.default.createDirectory(at: cacheDirectoryURL, withIntermediateDirectories: true)
         let cacheURL = cacheDirectoryURL.appendingPathComponent("\(cacheHash(text: trimmed, voice: styleKey, speed: clampedSpeed)).wav")
-        if FileManager.default.fileExists(atPath: cacheURL.path) {
+        if FileManager.default.fileExists(atPath: cacheURL.path),
+           let attrs = try? FileManager.default.attributesOfItem(atPath: cacheURL.path),
+           let fileSize = attrs[.size] as? Int64,
+           fileSize > 2048 {
             return cacheURL
         }
 
@@ -232,6 +260,9 @@ actor SupertonicInferenceEngine {
         }
 
         let processedPCM = polishAudioSamples(combinedPCM, sampleRate: sampleRate)
+        guard !processedPCM.isEmpty else {
+            throw NSError(domain: "SupertonicTTS", code: -4, userInfo: [NSLocalizedDescriptionKey: "合成音訊音量過低，改用系統發音"])
+        }
         let wavData = encodeWav16BitMono(samples: processedPCM, sampleRate: sampleRate)
 
         let tempURL = cacheURL.appendingPathExtension("tmp")
@@ -515,13 +546,15 @@ actor SupertonicInferenceEngine {
             let a = abs(s)
             if a > peak { peak = a }
         }
+        // Reject near-silent waveforms so caller falls back cleanly instead of playing silence
+        guard peak > 0.002 else { return [] }
 
         // Trim dead silence head/tail while keeping natural onset/release margins
         var startIdx = 0
         var endIdx = raw.count - 1
-        if peak > 0.04 {
-            let startThresh: Float = max(0.008, peak * 0.03)
-            let endThresh: Float = max(0.006, peak * 0.025)
+        if peak > 0.015 {
+            let startThresh: Float = max(0.004, peak * 0.03)
+            let endThresh: Float = max(0.003, peak * 0.025)
             if let first = raw.firstIndex(where: { abs($0) > startThresh }) {
                 startIdx = max(0, first - Int(0.04 * Float(sampleRate)))
             }
@@ -533,13 +566,11 @@ actor SupertonicInferenceEngine {
         var trimmed = startIdx <= endIdx ? Array(raw[startIdx...endIdx]) : raw
         guard !trimmed.isEmpty else { return raw }
 
-        // Gentle loudness normalization without lifting low-level floor noise excessively
-        if peak > 0.05 {
-            let gain = min(Float(2.1), Float(0.78) / peak)
-            if gain > 1.05 {
-                for i in 0..<trimmed.count {
-                    trimmed[i] = max(-0.98, min(0.98, trimmed[i] * gain))
-                }
+        // Normalize quiet single-syllable waveforms cleanly without clipping
+        let gain = min(Float(6.0), Float(0.75) / peak)
+        if gain > 1.05 {
+            for i in 0..<trimmed.count {
+                trimmed[i] = max(-0.98, min(0.98, trimmed[i] * gain))
             }
         }
 
@@ -599,7 +630,7 @@ actor SupertonicInferenceEngine {
     }
 
     private func cacheHash(text: String, voice: String, speed: Float) -> String {
-        let key = "v1|\(voice)|\(String(format: "%.2f", speed))|\(text)"
+        let key = "v2|\(voice)|\(String(format: "%.2f", speed))|\(text)"
         let digest = SHA256.hash(data: Data(key.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
@@ -690,8 +721,10 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
                 guard !Task.isCancelled, self.activeGenerationID == genID else { return }
 
                 self.isSynthesizing = false
+                OfflineSpeechService.activatePlaybackAudioSession()
                 let avPlayer = try AVAudioPlayer(contentsOf: wavURL)
                 avPlayer.delegate = self
+                avPlayer.volume = 1.0
                 avPlayer.prepareToPlay()
                 if avPlayer.play() {
                     self.player = avPlayer
@@ -709,6 +742,7 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
                 self.lastPlaybackError = error.localizedDescription
                 self.isSynthesizing = false
                 self.isPlaying = false
+                self.onPlaybackFinished = nil
                 fallbackToSystem()
             }
         }
@@ -736,14 +770,16 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            self?.cleanupStateAndInvokeFinish()
+            guard let self = self, self.player === player else { return }
+            self.cleanupStateAndInvokeFinish()
         }
     }
 
     nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
         Task { @MainActor [weak self] in
-            self?.lastPlaybackError = error?.localizedDescription
-            self?.cleanupStateAndInvokeFinish()
+            guard let self = self, self.player === player else { return }
+            self.lastPlaybackError = error?.localizedDescription
+            self.cleanupStateAndInvokeFinish()
         }
     }
 }
