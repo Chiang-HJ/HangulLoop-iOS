@@ -546,11 +546,6 @@ private struct AddWordSheet: View {
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
-        .onAppear {
-            if store.settings.autoPlayOnStudyCardAdvance && !audioBook.isPlaying {
-                speech.speak(word.korean, rate: store.settings.ttsRate)
-            }
-        }
     }
 }
 
@@ -625,10 +620,5 @@ private struct BatchImportSheet: View {
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
-        .onAppear {
-            if store.settings.autoPlayOnStudyCardAdvance && !audioBook.isPlaying {
-                speech.speak(word.korean, rate: store.settings.ttsRate)
-            }
-        }
     }
 }
