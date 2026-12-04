@@ -164,6 +164,7 @@ extension AppThemePalette {
     var tileLineWidth: CGFloat { isEditorial ? 1.25 : 1.0 }
     var heroCornerRadius: CGFloat { isEditorial ? 14 : 22 }
     var cardCornerRadius: CGFloat { isEditorial ? 12 : 16 }
+    var tileRadius: CGFloat { isEditorial ? 10 : 12 }
     var controlCornerRadius: CGFloat { isEditorial ? 10 : 12 }
 
     func editorialHeadingFont(size: CGFloat, weight: Font.Weight = .bold) -> Font {
