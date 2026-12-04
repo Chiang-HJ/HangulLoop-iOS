@@ -362,7 +362,9 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         let modelManager = SupertonicModelManager.shared
         let supertonicController = SupertonicPlaybackController.shared
 
-        if supertonicController.preferSupertonic && modelManager.isModelReady {
+        if supertonicController.preferSupertonic &&
+           modelManager.isModelReady &&
+           !(supertonicController.useSystemTTSForShortWords && SupertonicTextGuard.isShortIsolatedWord(text)) {
             let style = modelManager.isVoiceAvailable(supertonicController.voiceStyle) ? supertonicController.voiceStyle : "M1"
             let speed = supertonicController.speed
             let rootURL = modelManager.modelRootURL
@@ -489,14 +491,18 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         let cacheURL = modelManager.wavCacheURL
         let includeExample = (narrationMode == .fullWithExample)
 
+        let shouldSkipForShort = supertonicController.useSystemTTSForShortWords && SupertonicTextGuard.isShortIsolatedWord(nextWord.korean)
+
         prebufferTask = Task.detached(priority: .utility) {
-            _ = try? await SupertonicInferenceEngine.shared.synthesizeToWAV(
-                text: nextWord.korean,
-                voiceStyle: style,
-                speed: speed,
-                modelRootURL: rootURL,
-                cacheDirectoryURL: cacheURL
-            )
+            if !shouldSkipForShort {
+                _ = try? await SupertonicInferenceEngine.shared.synthesizeToWAV(
+                    text: nextWord.korean,
+                    voiceStyle: style,
+                    speed: speed,
+                    modelRootURL: rootURL,
+                    cacheDirectoryURL: cacheURL
+                )
+            }
             if includeExample {
                 let ex = nextWord.exampleKorean.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !ex.isEmpty {

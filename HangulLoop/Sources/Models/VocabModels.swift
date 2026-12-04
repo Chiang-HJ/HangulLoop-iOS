@@ -220,6 +220,7 @@ struct StudySettings: Codable, Equatable {
     var chineseTTSRate: Float = 0.50
     var preferredChineseVoiceIdentifier: String = ""
     var preferSupertonicTTS: Bool = true
+    var useSystemTTSForShortWords: Bool = true
     var preferWhisperASR: Bool = true
     var supertonicVoiceStyle: String = "M1"
     var supertonicSpeed: Float = 1.00
@@ -258,6 +259,7 @@ struct StudySettings: Codable, Equatable {
         chineseTTSRate = try c.decodeIfPresent(Float.self, forKey: .chineseTTSRate) ?? 0.50
         preferredChineseVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredChineseVoiceIdentifier) ?? ""
         preferSupertonicTTS = try c.decodeIfPresent(Bool.self, forKey: .preferSupertonicTTS) ?? true
+        useSystemTTSForShortWords = try c.decodeIfPresent(Bool.self, forKey: .useSystemTTSForShortWords) ?? true
         preferWhisperASR = try c.decodeIfPresent(Bool.self, forKey: .preferWhisperASR) ?? true
         supertonicVoiceStyle = try c.decodeIfPresent(String.self, forKey: .supertonicVoiceStyle) ?? "M1"
         supertonicSpeed = try c.decodeIfPresent(Float.self, forKey: .supertonicSpeed) ?? 1.00

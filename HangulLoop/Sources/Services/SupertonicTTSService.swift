@@ -160,6 +160,63 @@ private final class SupertonicUnicodeProcessor {
     }
 }
 
+// MARK: - Short-Word & Acoustic Text Guard
+
+enum SupertonicTextGuard {
+    static func hangulCount(in text: String) -> Int {
+        var count = 0
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if (0xAC00...0xD7A3).contains(v) || (0x1100...0x11FF).contains(v) || (0x3130...0x318F).contains(v) {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    /// Returns true only for isolated 1-2 Hangul syllable tokens (e.g. "가", "물", "오이", "나무")
+    /// that lack sentence context and are prone to diffusion tail hallucinations.
+    static func isShortIsolatedWord(_ text: String) -> Bool {
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".!?,;:'\"。，！？～()（）[]"))
+        let core = text.trimmingCharacters(in: trimSet)
+        guard !core.isEmpty else { return false }
+        let hasBreak = core.contains(" ") || core.contains(",") || core.contains("·") || core.contains("\n")
+        guard !hasBreak else { return false }
+        let hCount = hangulCount(in: core)
+        return hCount > 0 && hCount <= 2
+    }
+
+    /// If user forces AI TTS on <=3 syllable isolated words, wrap in gentle commas (`, word,`)
+    /// so duration & onset prosody stabilize without phantom ending syllables.
+    static func prepareInput(_ chunk: String) -> (input: String, isShort: Bool) {
+        let trimSet = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".!?,;:'\"。，！？～"))
+        let core = chunk.trimmingCharacters(in: trimSet)
+        let hasBreak = core.contains(" ") || core.contains(",") || core.contains("·") || core.contains("\n")
+        let hCount = hangulCount(in: core)
+        if !hasBreak && hCount > 0 && hCount <= 3 {
+            return (", \(core),", true)
+        }
+        return (chunk, false)
+    }
+}
+
+private struct SplitMix64 {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        self.state = seed &+ 0x9E3779B97F4A7C15
+    }
+
+    mutating func nextDouble() -> Double {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        z = z ^ (z >> 31)
+        return Double(z >> 11) / 9007199254740992.0
+    }
+}
+
 // MARK: - Background ONNX Runtime Inference Actor
 
 actor SupertonicInferenceEngine {
@@ -175,8 +232,8 @@ actor SupertonicInferenceEngine {
     private var styleCache: [String: SupertonicStyleTensors] = [:]
     private var loadedModelRoot: URL?
 
-    // 12 steps prevents swallowed onsets / clipped single Hangul syllables
-    private let defaultTotalSteps = 12
+    // 8 steps matches Supertone's reference Swift configuration and avoids over-sharpening tail noise
+    private let defaultTotalSteps = 8
 
     func unload() {
         styleCache.removeAll()
@@ -366,7 +423,8 @@ actor SupertonicInferenceEngine {
         vectorEstSession: ORTSession,
         vocoderSession: ORTSession
     ) throws -> [Float] {
-        let textIds = processor.encode(text: chunk, lang: "ko")
+        let prepared = SupertonicTextGuard.prepareInput(chunk)
+        let textIds = processor.encode(text: prepared.input, lang: "ko")
         guard !textIds.isEmpty else { return [] }
 
         let tokenLen = textIds.count
@@ -406,7 +464,7 @@ actor SupertonicInferenceEngine {
             throw NSError(domain: "SupertonicTTS", code: -11, userInfo: [NSLocalizedDescriptionKey: "Missing text_emb output"])
         }
 
-        // 3. Initial noisy latent + latent mask
+        // 3. Latent canvas & deterministic retry loop with acoustic silence-hole guard
         let sampleRate = config.ae.sample_rate
         let baseChunkSize = config.ae.base_chunk_size
         let chunkCompress = config.ttl.chunk_compress_factor
@@ -417,49 +475,83 @@ actor SupertonicInferenceEngine {
         let latentLen = max(1, Int((wavLength + Int64(chunkSize) - 1) / Int64(chunkSize)))
         let latentTotal = latentChannels * latentLen
 
-        let initialNoise = Self.gaussianSamples(count: latentTotal)
-        var xtValue = try makeFloatTensor(initialNoise, shape: [1, latentChannels, latentLen])
-
         let latentMask = [Float](repeating: 1.0, count: latentLen)
         let latentMaskValue = try makeFloatTensor(latentMask, shape: [1, 1, latentLen])
-        let totalStepValue = try makeFloatTensor([Float(defaultTotalSteps)], shape: [1])
+        let totalSteps = prepared.isShort ? 7 : defaultTotalSteps
+        let noiseStd: Float = prepared.isShort ? 0.45 : 0.60
+        let totalStepValue = try makeFloatTensor([Float(totalSteps)], shape: [1])
 
-        // 4. Iterative denoising
-        for step in 0..<defaultTotalSteps {
+        let seedCandidates: [UInt64] = [42, 7, 101]
+        var bestSamples: [Float] = []
+        var bestLeadMs = Int.max
+        var bestGapMs = Int.max
+        var bestScore: Float = -Float.greatestFiniteMagnitude
+
+        for seed in seedCandidates {
             try Task.checkCancellation()
-            let currentStepValue = try makeFloatTensor([Float(step)], shape: [1])
-            let estOutputs = try vectorEstSession.run(
-                withInputs: [
-                    "noisy_latent": xtValue,
-                    "text_emb": textEmbValue,
-                    "style_ttl": style.ttl,
-                    "latent_mask": latentMaskValue,
-                    "text_mask": textMaskValue,
-                    "current_step": currentStepValue,
-                    "total_step": totalStepValue
-                ],
-                outputNames: ["denoised_latent"],
+            let initialNoise = Self.deterministicGaussianSamples(count: latentTotal, seed: seed, std: noiseStd)
+            var xtValue = try makeFloatTensor(initialNoise, shape: [1, latentChannels, latentLen])
+
+            for step in 0..<totalSteps {
+                try Task.checkCancellation()
+                let currentStepValue = try makeFloatTensor([Float(step)], shape: [1])
+                let estOutputs = try vectorEstSession.run(
+                    withInputs: [
+                        "noisy_latent": xtValue,
+                        "text_emb": textEmbValue,
+                        "style_ttl": style.ttl,
+                        "latent_mask": latentMaskValue,
+                        "text_mask": textMaskValue,
+                        "current_step": currentStepValue,
+                        "total_step": totalStepValue
+                    ],
+                    outputNames: ["denoised_latent"],
+                    runOptions: nil
+                )
+                guard let nextXt = estOutputs["denoised_latent"] else {
+                    throw NSError(domain: "SupertonicTTS", code: -12, userInfo: [NSLocalizedDescriptionKey: "Missing denoised_latent"])
+                }
+                xtValue = nextXt
+            }
+
+            let vocOutputs = try vocoderSession.run(
+                withInputs: ["latent": xtValue],
+                outputNames: ["wav_tts"],
                 runOptions: nil
             )
-            guard let nextXt = estOutputs["denoised_latent"] else {
-                throw NSError(domain: "SupertonicTTS", code: -12, userInfo: [NSLocalizedDescriptionKey: "Missing denoised_latent"])
+            guard let wavValue = vocOutputs["wav_tts"] else {
+                throw NSError(domain: "SupertonicTTS", code: -13, userInfo: [NSLocalizedDescriptionKey: "Missing wav_tts output"])
             }
-            xtValue = nextXt
+
+            let rawSamples = try extractFloatArray(from: wavValue)
+            let targetCount = min(rawSamples.count, Int(scaledDur * Float(sampleRate)))
+            let candidate = Array(rawSamples.prefix(max(1, targetCount)))
+
+            let health = Self.analyzeAcousticHealth(candidate, sampleRate: sampleRate)
+            let score = health.voicedRatio
+                - (health.leadSilenceMs > 480 ? 0.5 : 0.0)
+                - (health.maxInternalGapMs > 400 ? 0.5 : 0.0)
+
+            if score > bestScore {
+                bestScore = score
+                bestSamples = candidate
+                bestLeadMs = health.leadSilenceMs
+                bestGapMs = health.maxInternalGapMs
+            }
+
+            if health.leadSilenceMs <= 450 && health.maxInternalGapMs <= 350 && health.voicedRatio >= 0.30 {
+                return candidate
+            }
         }
 
-        // 5. Vocoder waveform synthesis
-        let vocOutputs = try vocoderSession.run(
-            withInputs: ["latent": xtValue],
-            outputNames: ["wav_tts"],
-            runOptions: nil
-        )
-        guard let wavValue = vocOutputs["wav_tts"] else {
-            throw NSError(domain: "SupertonicTTS", code: -13, userInfo: [NSLocalizedDescriptionKey: "Missing wav_tts output"])
+        if bestLeadMs > 600 || bestGapMs > 550 {
+            throw NSError(
+                domain: "SupertonicTTS",
+                code: -5,
+                userInfo: [NSLocalizedDescriptionKey: "偵測到異常靜音斷層，改由系統發音補位"]
+            )
         }
-
-        let rawSamples = try extractFloatArray(from: wavValue)
-        let targetCount = min(rawSamples.count, Int(scaledDur * Float(sampleRate)) + Int(0.12 * Float(sampleRate)))
-        return Array(rawSamples.prefix(max(1, targetCount)))
+        return bestSamples
     }
 
     // MARK: - Tensor Helpers & Audio Post-Processing
@@ -495,13 +587,14 @@ actor SupertonicInferenceEngine {
         return output
     }
 
-    private static func gaussianSamples(count: Int) -> [Float] {
+    private static func deterministicGaussianSamples(count: Int, seed: UInt64, std: Float) -> [Float] {
+        var rng = SplitMix64(seed: seed)
         var result = [Float](repeating: 0, count: count)
         var i = 0
         while i < count {
-            let u1 = max(Float.random(in: 1e-6...1.0), 1e-6)
-            let u2 = Float.random(in: 0.0...1.0)
-            let mag = sqrt(-2.0 * log(u1))
+            let u1 = max(1e-6, Float(rng.nextDouble()))
+            let u2 = Float(rng.nextDouble())
+            let mag = sqrt(-2.0 * log(u1)) * std
             let angle = 2.0 * Float.pi * u2
             result[i] = mag * cos(angle)
             if i + 1 < count {
@@ -510,6 +603,55 @@ actor SupertonicInferenceEngine {
             i += 2
         }
         return result
+    }
+
+    private static func analyzeAcousticHealth(_ samples: [Float], sampleRate: Int) -> (leadSilenceMs: Int, maxInternalGapMs: Int, voicedRatio: Float) {
+        let blockSize = max(1, Int(0.05 * Float(sampleRate)))
+        guard !samples.isEmpty else { return (9999, 9999, 0.0) }
+
+        var activeIndices: [Int] = []
+        var totalBlocks = 0
+        let rmsThreshold: Float = 0.006
+
+        var offset = 0
+        while offset < samples.count {
+            let end = min(samples.count, offset + blockSize)
+            var sumSq: Float = 0
+            for idx in offset..<end {
+                let s = samples[idx]
+                sumSq += s * s
+            }
+            let rms = sqrt(sumSq / Float(end - offset))
+            if rms >= rmsThreshold {
+                activeIndices.append(totalBlocks)
+            }
+            totalBlocks += 1
+            offset = end
+        }
+
+        guard let first = activeIndices.first, let last = activeIndices.last else {
+            return (9999, 9999, 0.0)
+        }
+
+        let leadSilenceMs = first * 50
+        let activeSet = Set(activeIndices)
+        var maxGapBlocks = 0
+        var currentGapBlocks = 0
+        if first <= last {
+            for b in first...last {
+                if activeSet.contains(b) {
+                    currentGapBlocks = 0
+                } else {
+                    currentGapBlocks += 1
+                    if currentGapBlocks > maxGapBlocks {
+                        maxGapBlocks = currentGapBlocks
+                    }
+                }
+            }
+        }
+        let maxInternalGapMs = maxGapBlocks * 50
+        let voicedRatio = Float(activeIndices.count) / Float(max(1, totalBlocks))
+        return (leadSilenceMs, maxInternalGapMs, voicedRatio)
     }
 
     private func splitTextForSynthesis(_ text: String, maxLen: Int) -> [String] {
@@ -630,7 +772,7 @@ actor SupertonicInferenceEngine {
     }
 
     private func cacheHash(text: String, voice: String, speed: Float) -> String {
-        let key = "v2|\(voice)|\(String(format: "%.2f", speed))|\(text)"
+        let key = "v3|\(voice)|\(String(format: "%.2f", speed))|\(text)"
         let digest = SHA256.hash(data: Data(key.utf8))
         return digest.map { String(format: "%02x", $0) }.joined()
     }
@@ -643,6 +785,7 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
     static let shared = SupertonicPlaybackController()
 
     @Published var preferSupertonic: Bool = true
+    @Published var useSystemTTSForShortWords: Bool = true
     @Published var voiceStyle: String = "M1"
     @Published var speed: Float = 1.00
     @Published private(set) var isSynthesizing: Bool = false
@@ -665,6 +808,7 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
             return
         }
         preferSupertonic = saved.preferSupertonicTTS
+        useSystemTTSForShortWords = saved.useSystemTTSForShortWords
         voiceStyle = saved.supertonicVoiceStyle
         speed = saved.supertonicSpeed
     }
@@ -692,6 +836,10 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
         stop()
 
         guard preferSupertonic, modelManager.isModelReady else {
+            fallbackToSystem()
+            return
+        }
+        if useSystemTTSForShortWords && SupertonicTextGuard.isShortIsolatedWord(text) {
             fallbackToSystem()
             return
         }

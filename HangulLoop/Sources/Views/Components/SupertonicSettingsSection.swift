@@ -183,6 +183,10 @@ struct SupertonicSettingsSection: View {
 
             Toggle("已下載時優先使用 Supertonic 2", isOn: $store.settings.preferSupertonicTTS)
 
+            if store.settings.preferSupertonicTTS {
+                Toggle("1～2 字超短單字改用系統精準發音", isOn: $store.settings.useSystemTTSForShortWords)
+            }
+
             Picker("發音人音色", selection: $store.settings.supertonicVoiceStyle) {
                 Text("M1 自然男聲（推薦）").tag("M1")
                 Text("F1 清晰女聲").tag("F1")
@@ -228,7 +232,7 @@ struct SupertonicSettingsSection: View {
         } header: {
             Text("離線 AI 真人發音（Supertonic 2）")
         } footer: {
-            Text("支援 40 音、基礎學習與全庫單字／例句即時離線合成。首次點擊單字會進行 44.1 kHz 神經合成並自動快取，之後點擊立即秒播。若尚未下載則自動暫用系統語音。")
+            Text("3 字以上單字與完整例句由 Supertonic M1／F1 即時離線合成（內建靜音洞自動重採樣）；開啟「超短單字改用系統發音」可避免 1～2 字短詞出現多餘尾音。")
         }
         .confirmationDialog(
             "確定刪除離線 Supertonic 2 語音模型？",

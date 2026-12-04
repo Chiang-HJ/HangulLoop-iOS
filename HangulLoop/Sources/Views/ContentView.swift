@@ -69,6 +69,7 @@ struct ContentView: View {
         speech.preferWhisperASR = store.settings.preferWhisperASR
         let controller = SupertonicPlaybackController.shared
         controller.preferSupertonic = store.settings.preferSupertonicTTS
+        controller.useSystemTTSForShortWords = store.settings.useSystemTTSForShortWords
         controller.voiceStyle = store.settings.supertonicVoiceStyle
         controller.speed = store.settings.supertonicSpeed
         audioBook.applySettings(store.settings)

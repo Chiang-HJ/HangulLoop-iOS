@@ -15,6 +15,7 @@ struct AlphabetView: View {
 
     @State private var topic: BasicFoundationTopic = .hangul
     @State private var section: AlphabetTabSection = .chart
+    @State private var showStructureGuide: Bool = false
     @State private var selectedLetter: HangulLetter = HangulAlphabetData.basicConsonants[0]
 
     // 數字時間組合互動狀態
@@ -124,6 +125,7 @@ struct AlphabetView: View {
 
     private func chartContent(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            structureConceptCard(theme: th)
             selectedLetterCard(theme: th)
 
             ForEach(HangulLetterCategory.allCases) { category in
@@ -217,6 +219,23 @@ struct AlphabetView: View {
                 }
             }
 
+            if !selectedLetter.memoryTip.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    GoogleIconLabel(title: "字形與聲音記憶法", icon: "gicon_lightbulb", size: 14)
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(th.warning)
+                    Text(selectedLetter.memoryTip)
+                        .font(.caption)
+                        .foregroundColor(th.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(th.warning.opacity(0.11))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.warning.opacity(0.28), lineWidth: 1))
+                .cornerRadius(10)
+            }
+
             Divider()
 
             HangulCanvasPad(
@@ -272,6 +291,102 @@ struct AlphabetView: View {
         let nextIdx = (idx + offset + list.count) % list.count
         selectedLetter = list[nextIdx]
         speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate)
+    }
+
+    private func structureConceptCard(theme th: AppThemePalette) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                AppHaptics.selection()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showStructureGuide.toggle()
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    GoogleIcon(name: "gicon_menu_book", size: 17, color: th.primary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("先看懂 40 音結構：子音(輔音) 19 ＋ 母音(元音) 21")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(th.textPrimary)
+                        Text("台灣常說的「母音」就是「元音」，「子音」就是「輔音」")
+                            .font(.caption2)
+                            .foregroundColor(th.textSecondary)
+                    }
+                    Spacer()
+                    GoogleIcon(
+                        name: showStructureGuide ? "gicon_chevron_up" : "gicon_chevron_down",
+                        size: 16,
+                        color: th.textSecondary
+                    )
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showStructureGuide {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("1. 兩大分類：子音（輔音）vs 母音（元音）")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(th.primary)
+                    Text("• 母音／元音（21 個 ＝ 10 基本 ＋ 11 複合）：決定「啊、哦、歐、烏、依」等開口共鳴，由「天(太陽點) ・ 地(ㅡ) ・ 人(ㅣ)」組合。")
+                        .font(.caption)
+                        .foregroundColor(th.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("• 子音／輔音（19 個 ＝ 14 基本 ＋ 5 雙子音）：決定氣流從牙齒、舌頭或雙唇怎麼阻斷吐氣。韓文字方塊永遠要「子音在前、母音在後」，純母音發音時就放無聲的 ㅇ 當佔位。")
+                        .font(.caption)
+                        .foregroundColor(th.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("2. 關鍵區分：平音 vs 激音(強噴氣) vs 緊音(憋氣重唸)（可點擊對比）")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(th.primary)
+
+                    ForEach(HangulAlphabetData.consonantContrasts) { row in
+                        HStack(spacing: 8) {
+                            Text(row.groupName)
+                                .font(.caption2.weight(.medium))
+                                .foregroundColor(th.textSecondary)
+                                .frame(width: 72, alignment: .leading)
+
+                            contrastChip(label: "平 \(row.plain)", spoken: row.plain, color: th.textPrimary, theme: th)
+                            if let asp = row.aspirated {
+                                contrastChip(label: "激 \(asp)", spoken: asp, color: th.warning, theme: th)
+                            } else {
+                                Spacer(minLength: 0)
+                            }
+                            contrastChip(label: "緊 \(row.tense)", spoken: row.tense, color: th.primary, theme: th)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(th.card)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+        .cornerRadius(14)
+        .padding(.horizontal)
+    }
+
+    private func contrastChip(label: String, spoken: String, color: Color, theme th: AppThemePalette) -> some View {
+        Button {
+            AppHaptics.lightTap()
+            speech.speak(spoken, rate: store.settings.ttsRate)
+        } label: {
+            HStack(spacing: 3) {
+                GoogleIcon(name: "gicon_volume_up", size: 11, color: color)
+                Text(label)
+                    .font(.caption.weight(.semibold))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background(th.cardAlt)
+            .foregroundColor(color)
+            .cornerRadius(7)
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - 2. 拼字積木
