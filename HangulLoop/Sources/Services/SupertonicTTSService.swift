@@ -1,0 +1,749 @@
+import Foundation
+import AVFoundation
+import CryptoKit
+import OnnxRuntimeBindings
+
+// MARK: - Model Config & Style JSON Schemas
+
+private struct SupertonicConfig: Codable {
+    struct AEConfig: Codable {
+        let sample_rate: Int
+        let base_chunk_size: Int
+    }
+    struct TTLConfig: Codable {
+        let chunk_compress_factor: Int
+        let latent_dim: Int
+    }
+    let ae: AEConfig
+    let ttl: TTLConfig
+}
+
+private struct SupertonicVoiceStyleJSON: Codable {
+    struct StyleComponent: Codable {
+        let dims: [Int]
+        let data: [[[Float]]]
+    }
+    let style_ttl: StyleComponent
+    let style_dp: StyleComponent
+}
+
+private struct SupertonicStyleTensors {
+    let ttl: ORTValue
+    let dp: ORTValue
+}
+
+// MARK: - Korean / Multilingual Unicode Text Preprocessor
+
+private final class SupertonicUnicodeProcessor {
+    private let indexer: [Int64]
+
+    init(indexerURL: URL) throws {
+        let data = try Data(contentsOf: indexerURL)
+        self.indexer = try JSONDecoder().decode([Int64].self, from: data)
+    }
+
+    func preprocess(_ rawText: String, lang: String = "ko") -> String {
+        // NFKD decomposition splits Hangul syllables into Jamo codepoints indexed in unicode_indexer.json
+        var text = rawText.decomposedStringWithCompatibilityMapping
+
+        // Strip emojis, pictographs, and decorative symbols
+        let strippedScalars = text.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            if (0x1F300...0x1FAFF).contains(v) || (0x2600...0x27BF).contains(v) || (0x1F1E6...0x1F1FF).contains(v) {
+                return false
+            }
+            if v == 0x2665 || v == 0x2606 || v == 0x2661 || v == 0x00A9 || v == 0x005C { // ♥ ☆ ♡ © \
+                return false
+            }
+            return true
+        }
+        text = String(String.UnicodeScalarView(strippedScalars))
+
+        let replacements: [(String, String)] = [
+            ("–", "-"),
+            ("‑", "-"),
+            ("—", "-"),
+            ("_", " "),
+            ("\u{201C}", "\""),
+            ("\u{201D}", "\""),
+            ("\u{2018}", "'"),
+            ("\u{2019}", "'"),
+            ("´", "'"),
+            ("`", "'"),
+            ("[", " "),
+            ("]", " "),
+            ("|", " "),
+            ("/", " "),
+            ("#", " "),
+            ("→", " "),
+            ("←", " "),
+            ("@", " at "),
+            ("e.g.,", "for example, "),
+            ("i.e.,", "that is, ")
+        ]
+        for (src, dst) in replacements {
+            text = text.replacingOccurrences(of: src, with: dst)
+        }
+
+        let punctFixes: [(String, String)] = [
+            (" ,", ","),
+            (" .", "."),
+            (" !", "!"),
+            (" ?", "?"),
+            (" ;", ";"),
+            (" :", ":"),
+            (" '", "'")
+        ]
+        for (src, dst) in punctFixes {
+            text = text.replacingOccurrences(of: src, with: dst)
+        }
+
+        while text.contains("\"\"") { text = text.replacingOccurrences(of: "\"\"", with: "\"") }
+        while text.contains("''") { text = text.replacingOccurrences(of: "''", with: "'") }
+        while text.contains("``") { text = text.replacingOccurrences(of: "``", with: "`") }
+
+        text = text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if text.isEmpty {
+            return ""
+        }
+
+        let terminalPunctuation: Set<Character> = [
+            ".", "!", "?", ";", ":", ",", "'", "\"", ")", "]", "}", "…", "。", "」", "』", "】", "〉", "》", "›", "»"
+        ]
+        if let lastChar = text.last, !terminalPunctuation.contains(lastChar) {
+            text.append(".")
+        }
+
+        return "<\(lang)>\(text)</\(lang)>"
+    }
+
+    func encode(text: String, lang: String = "ko") -> [Int64] {
+        let processed = preprocess(text, lang: lang)
+        guard !processed.isEmpty else { return [] }
+
+        var ids: [Int64] = []
+        ids.reserveCapacity(processed.utf16.count)
+        for unit in processed.utf16 {
+            let code = Int(unit)
+            if code >= 0 && code < indexer.count {
+                ids.append(indexer[code])
+            }
+        }
+        return ids
+    }
+}
+
+// MARK: - Background ONNX Runtime Inference Actor
+
+actor SupertonicInferenceEngine {
+    static let shared = SupertonicInferenceEngine()
+
+    private var env: ORTEnv?
+    private var config: SupertonicConfig?
+    private var processor: SupertonicUnicodeProcessor?
+    private var dpSession: ORTSession?
+    private var textEncSession: ORTSession?
+    private var vectorEstSession: ORTSession?
+    private var vocoderSession: ORTSession?
+    private var styleCache: [String: SupertonicStyleTensors] = [:]
+    private var loadedModelRoot: URL?
+
+    // 12 steps prevents swallowed onsets / clipped single Hangul syllables
+    private let defaultTotalSteps = 12
+
+    func unload() {
+        styleCache.removeAll()
+        dpSession = nil
+        textEncSession = nil
+        vectorEstSession = nil
+        vocoderSession = nil
+        processor = nil
+        config = nil
+        env = nil
+        loadedModelRoot = nil
+    }
+
+    func preload(modelRootURL: URL) throws {
+        try ensureLoaded(modelRootURL: modelRootURL)
+    }
+
+    func synthesizeToWAV(
+        text: String,
+        voiceStyle: String,
+        speed: Float,
+        modelRootURL: URL,
+        cacheDirectoryURL: URL
+    ) throws -> URL {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw NSError(domain: "SupertonicTTS", code: -1, userInfo: [NSLocalizedDescriptionKey: "空白文字無需合成"])
+        }
+
+        let clampedSpeed = min(max(speed, 0.70), 1.35)
+        let styleKey = voiceStyle.isEmpty ? "M1" : voiceStyle
+
+        try FileManager.default.createDirectory(at: cacheDirectoryURL, withIntermediateDirectories: true)
+        let cacheURL = cacheDirectoryURL.appendingPathComponent("\(cacheHash(text: trimmed, voice: styleKey, speed: clampedSpeed)).wav")
+        if FileManager.default.fileExists(atPath: cacheURL.path) {
+            return cacheURL
+        }
+
+        try ensureLoaded(modelRootURL: modelRootURL)
+
+        guard let config = config,
+              let processor = processor,
+              let dpSession = dpSession,
+              let textEncSession = textEncSession,
+              let vectorEstSession = vectorEstSession,
+              let vocoderSession = vocoderSession else {
+            throw NSError(domain: "SupertonicTTS", code: -2, userInfo: [NSLocalizedDescriptionKey: "Supertonic 模型尚未就緒"])
+        }
+
+        let style = try loadStyle(named: styleKey, modelRootURL: modelRootURL)
+        let chunks = splitTextForSynthesis(trimmed, maxLen: 110)
+
+        var combinedPCM: [Float] = []
+        let sampleRate = config.ae.sample_rate
+        let silenceGapSamples = Int(0.24 * Float(sampleRate))
+
+        for (index, chunk) in chunks.enumerated() {
+            try Task.checkCancellation()
+            let pcm = try synthesizeChunk(
+                chunk,
+                speed: clampedSpeed,
+                style: style,
+                config: config,
+                processor: processor,
+                dpSession: dpSession,
+                textEncSession: textEncSession,
+                vectorEstSession: vectorEstSession,
+                vocoderSession: vocoderSession
+            )
+            if index > 0 && !combinedPCM.isEmpty && !pcm.isEmpty {
+                combinedPCM.append(contentsOf: [Float](repeating: 0, count: silenceGapSamples))
+            }
+            combinedPCM.append(contentsOf: pcm)
+        }
+
+        guard !combinedPCM.isEmpty else {
+            throw NSError(domain: "SupertonicTTS", code: -3, userInfo: [NSLocalizedDescriptionKey: "無法對此文字產生語音波形"])
+        }
+
+        let processedPCM = polishAudioSamples(combinedPCM, sampleRate: sampleRate)
+        let wavData = encodeWav16BitMono(samples: processedPCM, sampleRate: sampleRate)
+
+        let tempURL = cacheURL.appendingPathExtension("tmp")
+        try wavData.write(to: tempURL, options: .atomic)
+        if FileManager.default.fileExists(atPath: cacheURL.path) {
+            try? FileManager.default.removeItem(at: cacheURL)
+        }
+        try FileManager.default.moveItem(at: tempURL, to: cacheURL)
+        return cacheURL
+    }
+
+    // MARK: - Model & Style Loading
+
+    private func ensureLoaded(modelRootURL: URL) throws {
+        if loadedModelRoot == modelRootURL,
+           dpSession != nil,
+           textEncSession != nil,
+           vectorEstSession != nil,
+           vocoderSession != nil {
+            return
+        }
+
+        unload()
+
+        let onnxDir = modelRootURL.appendingPathComponent("onnx", isDirectory: true)
+        let cfgData = try Data(contentsOf: onnxDir.appendingPathComponent("tts.json"))
+        let decodedCfg = try JSONDecoder().decode(SupertonicConfig.self, from: cfgData)
+        let unicodeProc = try SupertonicUnicodeProcessor(indexerURL: onnxDir.appendingPathComponent("unicode_indexer.json"))
+
+        let ortEnv = try ORTEnv(loggingLevel: .warning)
+        let opts = try ORTSessionOptions()
+        try opts.setIntraOpNumThreads(2)
+        try opts.setGraphOptimizationLevel(.all)
+
+        let dp = try ORTSession(
+            env: ortEnv,
+            modelPath: onnxDir.appendingPathComponent("duration_predictor.onnx").path,
+            sessionOptions: opts
+        )
+        let textEnc = try ORTSession(
+            env: ortEnv,
+            modelPath: onnxDir.appendingPathComponent("text_encoder.onnx").path,
+            sessionOptions: opts
+        )
+        let vectorEst = try ORTSession(
+            env: ortEnv,
+            modelPath: onnxDir.appendingPathComponent("vector_estimator.onnx").path,
+            sessionOptions: opts
+        )
+        let vocoder = try ORTSession(
+            env: ortEnv,
+            modelPath: onnxDir.appendingPathComponent("vocoder.onnx").path,
+            sessionOptions: opts
+        )
+
+        self.env = ortEnv
+        self.config = decodedCfg
+        self.processor = unicodeProc
+        self.dpSession = dp
+        self.textEncSession = textEnc
+        self.vectorEstSession = vectorEst
+        self.vocoderSession = vocoder
+        self.loadedModelRoot = modelRootURL
+    }
+
+    private func loadStyle(named styleName: String, modelRootURL: URL) throws -> SupertonicStyleTensors {
+        if let cached = styleCache[styleName] {
+            return cached
+        }
+
+        let styleDir = modelRootURL.appendingPathComponent("voice_styles", isDirectory: true)
+        var styleURL = styleDir.appendingPathComponent("\(styleName).json")
+        if !FileManager.default.fileExists(atPath: styleURL.path) {
+            styleURL = styleDir.appendingPathComponent("M1.json")
+        }
+
+        let data = try Data(contentsOf: styleURL)
+        let decoded = try JSONDecoder().decode(SupertonicVoiceStyleJSON.self, from: data)
+
+        let ttlFlat = decoded.style_ttl.data.flatMap { $0 }.flatMap { $0 }
+        let dpFlat = decoded.style_dp.data.flatMap { $0 }.flatMap { $0 }
+
+        let ttlTensor = try makeFloatTensor(ttlFlat, shape: decoded.style_ttl.dims)
+        let dpTensor = try makeFloatTensor(dpFlat, shape: decoded.style_dp.dims)
+
+        let tensors = SupertonicStyleTensors(ttl: ttlTensor, dp: dpTensor)
+        styleCache[styleName] = tensors
+        return tensors
+    }
+
+    // MARK: - Chunk Synthesis Pipeline
+
+    private func synthesizeChunk(
+        _ chunk: String,
+        speed: Float,
+        style: SupertonicStyleTensors,
+        config: SupertonicConfig,
+        processor: SupertonicUnicodeProcessor,
+        dpSession: ORTSession,
+        textEncSession: ORTSession,
+        vectorEstSession: ORTSession,
+        vocoderSession: ORTSession
+    ) throws -> [Float] {
+        let textIds = processor.encode(text: chunk, lang: "ko")
+        guard !textIds.isEmpty else { return [] }
+
+        let tokenLen = textIds.count
+        let textMask = [Float](repeating: 1.0, count: tokenLen)
+
+        let textIdsValue = try makeInt64Tensor(textIds, shape: [1, tokenLen])
+        let textMaskValue = try makeFloatTensor(textMask, shape: [1, 1, tokenLen])
+
+        // 1. Duration prediction
+        let dpOutputs = try dpSession.run(
+            withInputs: [
+                "text_ids": textIdsValue,
+                "style_dp": style.dp,
+                "text_mask": textMaskValue
+            ],
+            outputNames: ["duration"],
+            runOptions: nil
+        )
+        guard let durValue = dpOutputs["duration"] else {
+            throw NSError(domain: "SupertonicTTS", code: -10, userInfo: [NSLocalizedDescriptionKey: "Missing duration output"])
+        }
+        let durArray = try extractFloatArray(from: durValue)
+        let rawDur = durArray.first ?? 1.0
+        let scaledDur = max(0.35, rawDur / speed)
+
+        // 2. Text encoder
+        let encOutputs = try textEncSession.run(
+            withInputs: [
+                "text_ids": textIdsValue,
+                "style_ttl": style.ttl,
+                "text_mask": textMaskValue
+            ],
+            outputNames: ["text_emb"],
+            runOptions: nil
+        )
+        guard let textEmbValue = encOutputs["text_emb"] else {
+            throw NSError(domain: "SupertonicTTS", code: -11, userInfo: [NSLocalizedDescriptionKey: "Missing text_emb output"])
+        }
+
+        // 3. Initial noisy latent + latent mask
+        let sampleRate = config.ae.sample_rate
+        let baseChunkSize = config.ae.base_chunk_size
+        let chunkCompress = config.ttl.chunk_compress_factor
+        let chunkSize = baseChunkSize * chunkCompress
+        let latentChannels = config.ttl.latent_dim * chunkCompress
+
+        let wavLength = Int64(scaledDur * Float(sampleRate))
+        let latentLen = max(1, Int((wavLength + Int64(chunkSize) - 1) / Int64(chunkSize)))
+        let latentTotal = latentChannels * latentLen
+
+        let initialNoise = Self.gaussianSamples(count: latentTotal)
+        var xtValue = try makeFloatTensor(initialNoise, shape: [1, latentChannels, latentLen])
+
+        let latentMask = [Float](repeating: 1.0, count: latentLen)
+        let latentMaskValue = try makeFloatTensor(latentMask, shape: [1, 1, latentLen])
+        let totalStepValue = try makeFloatTensor([Float(defaultTotalSteps)], shape: [1])
+
+        // 4. Iterative denoising
+        for step in 0..<defaultTotalSteps {
+            try Task.checkCancellation()
+            let currentStepValue = try makeFloatTensor([Float(step)], shape: [1])
+            let estOutputs = try vectorEstSession.run(
+                withInputs: [
+                    "noisy_latent": xtValue,
+                    "text_emb": textEmbValue,
+                    "style_ttl": style.ttl,
+                    "latent_mask": latentMaskValue,
+                    "text_mask": textMaskValue,
+                    "current_step": currentStepValue,
+                    "total_step": totalStepValue
+                ],
+                outputNames: ["denoised_latent"],
+                runOptions: nil
+            )
+            guard let nextXt = estOutputs["denoised_latent"] else {
+                throw NSError(domain: "SupertonicTTS", code: -12, userInfo: [NSLocalizedDescriptionKey: "Missing denoised_latent"])
+            }
+            xtValue = nextXt
+        }
+
+        // 5. Vocoder waveform synthesis
+        let vocOutputs = try vocoderSession.run(
+            withInputs: ["latent": xtValue],
+            outputNames: ["wav_tts"],
+            runOptions: nil
+        )
+        guard let wavValue = vocOutputs["wav_tts"] else {
+            throw NSError(domain: "SupertonicTTS", code: -13, userInfo: [NSLocalizedDescriptionKey: "Missing wav_tts output"])
+        }
+
+        let rawSamples = try extractFloatArray(from: wavValue)
+        let targetCount = min(rawSamples.count, Int(scaledDur * Float(sampleRate)) + Int(0.12 * Float(sampleRate)))
+        return Array(rawSamples.prefix(max(1, targetCount)))
+    }
+
+    // MARK: - Tensor Helpers & Audio Post-Processing
+
+    private func makeInt64Tensor(_ values: [Int64], shape: [Int]) throws -> ORTValue {
+        let data = NSMutableData(bytes: values, length: values.count * MemoryLayout<Int64>.stride)
+        return try ORTValue(
+            tensorData: data,
+            elementType: .int64,
+            shape: shape.map { NSNumber(value: $0) }
+        )
+    }
+
+    private func makeFloatTensor(_ values: [Float], shape: [Int]) throws -> ORTValue {
+        let data = NSMutableData(bytes: values, length: values.count * MemoryLayout<Float>.stride)
+        return try ORTValue(
+            tensorData: data,
+            elementType: .float,
+            shape: shape.map { NSNumber(value: $0) }
+        )
+    }
+
+    private func extractFloatArray(from value: ORTValue) throws -> [Float] {
+        let data = try value.tensorData()
+        let count = data.length / MemoryLayout<Float>.stride
+        guard count > 0 else { return [] }
+        var output = [Float](repeating: 0, count: count)
+        output.withUnsafeMutableBytes { dst in
+            if let base = dst.baseAddress {
+                memcpy(base, data.bytes, count * MemoryLayout<Float>.stride)
+            }
+        }
+        return output
+    }
+
+    private static func gaussianSamples(count: Int) -> [Float] {
+        var result = [Float](repeating: 0, count: count)
+        var i = 0
+        while i < count {
+            let u1 = max(Float.random(in: 1e-6...1.0), 1e-6)
+            let u2 = Float.random(in: 0.0...1.0)
+            let mag = sqrt(-2.0 * log(u1))
+            let angle = 2.0 * Float.pi * u2
+            result[i] = mag * cos(angle)
+            if i + 1 < count {
+                result[i + 1] = mag * sin(angle)
+            }
+            i += 2
+        }
+        return result
+    }
+
+    private func splitTextForSynthesis(_ text: String, maxLen: Int) -> [String] {
+        if text.count <= maxLen {
+            return [text]
+        }
+        var chunks: [String] = []
+        var current = ""
+        let separators: Set<Character> = [".", "!", "?", "。", ",", "，", "\n", " "]
+        for ch in text {
+            current.append(ch)
+            if current.count >= maxLen && separators.contains(ch) {
+                let piece = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !piece.isEmpty { chunks.append(piece) }
+                current = ""
+            } else if current.count >= maxLen + 35 {
+                let piece = current.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !piece.isEmpty { chunks.append(piece) }
+                current = ""
+            }
+        }
+        let remainder = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !remainder.isEmpty {
+            chunks.append(remainder)
+        }
+        return chunks.isEmpty ? [text] : chunks
+    }
+
+    private func polishAudioSamples(_ raw: [Float], sampleRate: Int) -> [Float] {
+        guard !raw.isEmpty else { return raw }
+
+        var peak: Float = 0
+        for s in raw {
+            let a = abs(s)
+            if a > peak { peak = a }
+        }
+
+        // Trim dead silence head/tail while keeping natural onset/release margins
+        var startIdx = 0
+        var endIdx = raw.count - 1
+        if peak > 0.04 {
+            let startThresh: Float = max(0.008, peak * 0.03)
+            let endThresh: Float = max(0.006, peak * 0.025)
+            if let first = raw.firstIndex(where: { abs($0) > startThresh }) {
+                startIdx = max(0, first - Int(0.04 * Float(sampleRate)))
+            }
+            if let last = raw.lastIndex(where: { abs($0) > endThresh }) {
+                endIdx = min(raw.count - 1, last + Int(0.14 * Float(sampleRate)))
+            }
+        }
+
+        var trimmed = startIdx <= endIdx ? Array(raw[startIdx...endIdx]) : raw
+        guard !trimmed.isEmpty else { return raw }
+
+        // Gentle loudness normalization without lifting low-level floor noise excessively
+        if peak > 0.05 {
+            let gain = min(Float(2.1), Float(0.78) / peak)
+            if gain > 1.05 {
+                for i in 0..<trimmed.count {
+                    trimmed[i] = max(-0.98, min(0.98, trimmed[i] * gain))
+                }
+            }
+        }
+
+        // Soft 5ms fade-in & 15ms fade-out to eliminate click/pop
+        let fadeIn = min(trimmed.count / 4, Int(0.005 * Float(sampleRate)))
+        if fadeIn > 1 {
+            for i in 0..<fadeIn {
+                trimmed[i] *= Float(i) / Float(fadeIn)
+            }
+        }
+        let fadeOut = min(trimmed.count / 4, Int(0.015 * Float(sampleRate)))
+        if fadeOut > 1 {
+            for i in 0..<fadeOut {
+                let idx = trimmed.count - 1 - i
+                trimmed[idx] *= Float(i) / Float(fadeOut)
+            }
+        }
+
+        return trimmed
+    }
+
+    private func encodeWav16BitMono(samples: [Float], sampleRate: Int) -> Data {
+        let numSamples = samples.count
+        let dataByteCount = numSamples * 2
+        let chunkSize = 36 + dataByteCount
+        var data = Data(capacity: 44 + dataByteCount)
+
+        func appendUInt32LE(_ val: UInt32) {
+            var le = val.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendUInt16LE(_ val: UInt16) {
+            var le = val.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+
+        data.append(contentsOf: "RIFF".utf8)
+        appendUInt32LE(UInt32(chunkSize))
+        data.append(contentsOf: "WAVE".utf8)
+        data.append(contentsOf: "fmt ".utf8)
+        appendUInt32LE(16) // PCM subchunk size
+        appendUInt16LE(1)  // PCM format
+        appendUInt16LE(1)  // Mono
+        appendUInt32LE(UInt32(sampleRate))
+        appendUInt32LE(UInt32(sampleRate * 2))
+        appendUInt16LE(2)  // Block align
+        appendUInt16LE(16) // Bits per sample
+        data.append(contentsOf: "data".utf8)
+        appendUInt32LE(UInt32(dataByteCount))
+
+        for s in samples {
+            let clamped = max(-1.0, min(1.0, s))
+            var pcm16 = Int16(clamped * 32767.0).littleEndian
+            withUnsafeBytes(of: &pcm16) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    private func cacheHash(text: String, voice: String, speed: Float) -> String {
+        let key = "v1|\(voice)|\(String(format: "%.2f", speed))|\(text)"
+        let digest = SHA256.hash(data: Data(key.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+// MARK: - MainActor Playback Coordinator
+
+@MainActor
+final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPlayerDelegate {
+    static let shared = SupertonicPlaybackController()
+
+    @Published var preferSupertonic: Bool = true
+    @Published var voiceStyle: String = "M1"
+    @Published var speed: Float = 1.00
+    @Published private(set) var isSynthesizing: Bool = false
+    @Published private(set) var isPlaying: Bool = false
+    @Published private(set) var lastPlaybackError: String?
+
+    private var activeTask: Task<Void, Never>?
+    private var activeGenerationID = UUID()
+    private var player: AVAudioPlayer?
+    private var onPlaybackFinished: (() -> Void)?
+
+    private override init() {
+        super.init()
+        loadInitialDefaults()
+    }
+
+    private func loadInitialDefaults() {
+        guard let data = UserDefaults.standard.data(forKey: "hangul_loop_settings_v1"),
+              let saved = try? JSONDecoder().decode(StudySettings.self, from: data) else {
+            return
+        }
+        preferSupertonic = saved.preferSupertonicTTS
+        voiceStyle = saved.supertonicVoiceStyle
+        speed = saved.supertonicSpeed
+    }
+
+    func preloadIfReady(modelManager: SupertonicModelManager) {
+        guard modelManager.isModelReady, preferSupertonic else { return }
+        let rootURL = modelManager.modelRootURL
+        Task.detached(priority: .utility) {
+            try? await SupertonicInferenceEngine.shared.preload(modelRootURL: rootURL)
+        }
+    }
+
+    func unloadModels() async {
+        stop()
+        await SupertonicInferenceEngine.shared.unload()
+    }
+
+    func speak(
+        text: String,
+        modelManager: SupertonicModelManager,
+        onStarted: @escaping () -> Void,
+        onFinished: @escaping () -> Void,
+        fallbackToSystem: @escaping () -> Void
+    ) {
+        stop()
+
+        guard preferSupertonic, modelManager.isModelReady else {
+            fallbackToSystem()
+            return
+        }
+
+        let genID = UUID()
+        activeGenerationID = genID
+        onPlaybackFinished = onFinished
+        lastPlaybackError = nil
+        isSynthesizing = true
+        onStarted()
+
+        let styleToUse = modelManager.isVoiceAvailable(voiceStyle) ? voiceStyle : "M1"
+        let speedToUse = speed
+        let rootURL = modelManager.modelRootURL
+        let cacheURL = modelManager.wavCacheURL
+
+        activeTask = Task { [weak self] in
+            guard let self = self else { return }
+            do {
+                let wavURL = try await SupertonicInferenceEngine.shared.synthesizeToWAV(
+                    text: text,
+                    voiceStyle: styleToUse,
+                    speed: speedToUse,
+                    modelRootURL: rootURL,
+                    cacheDirectoryURL: cacheURL
+                )
+                guard !Task.isCancelled, self.activeGenerationID == genID else { return }
+
+                self.isSynthesizing = false
+                let avPlayer = try AVAudioPlayer(contentsOf: wavURL)
+                avPlayer.delegate = self
+                avPlayer.prepareToPlay()
+                if avPlayer.play() {
+                    self.player = avPlayer
+                    self.isPlaying = true
+                } else {
+                    self.cleanupStateAndInvokeFinish()
+                    fallbackToSystem()
+                }
+            } catch is CancellationError {
+                if self.activeGenerationID == genID {
+                    self.isSynthesizing = false
+                }
+            } catch {
+                guard self.activeGenerationID == genID else { return }
+                self.lastPlaybackError = error.localizedDescription
+                self.isSynthesizing = false
+                self.isPlaying = false
+                fallbackToSystem()
+            }
+        }
+    }
+
+    func stop() {
+        activeGenerationID = UUID()
+        activeTask?.cancel()
+        activeTask = nil
+        player?.stop()
+        player = nil
+        isSynthesizing = false
+        isPlaying = false
+        onPlaybackFinished = nil
+    }
+
+    private func cleanupStateAndInvokeFinish() {
+        player = nil
+        isSynthesizing = false
+        isPlaying = false
+        let callback = onPlaybackFinished
+        onPlaybackFinished = nil
+        callback?()
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor [weak self] in
+            self?.cleanupStateAndInvokeFinish()
+        }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor [weak self] in
+            self?.lastPlaybackError = error?.localizedDescription
+            self?.cleanupStateAndInvokeFinish()
+        }
+    }
+}

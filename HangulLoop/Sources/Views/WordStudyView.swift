@@ -12,6 +12,9 @@ struct WordStudyView: View {
             VStack(spacing: 12) {
                 topHeader
 
+                SupertonicDownloadBanner()
+                    .padding(.horizontal)
+
                 if store.isStudyBatchCompleted {
                     batchCompletedView
                 } else if let word = store.currentStudyWord {

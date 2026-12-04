@@ -69,6 +69,9 @@ struct AlphabetView: View {
 
     private var chartContent: some View {
         VStack(alignment: .leading, spacing: 16) {
+            SupertonicDownloadBanner()
+                .padding(.horizontal)
+
             selectedLetterCard
 
             ForEach(HangulLetterCategory.allCases) { category in

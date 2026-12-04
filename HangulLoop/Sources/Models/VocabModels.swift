@@ -158,6 +158,9 @@ struct StudySettings: Codable, Equatable {
     var studyBatchSize: Int = 5
     var ttsRate: Float = 0.48
     var preferredVoiceIdentifier: String = ""
+    var preferSupertonicTTS: Bool = true
+    var supertonicVoiceStyle: String = "M1"
+    var supertonicSpeed: Float = 1.00
     var showExample: Bool = true
     var allowOnlineSpeechFallback: Bool = false
     var reinforcePromptMode: ReinforcePromptMode = .stepped
@@ -173,6 +176,9 @@ struct StudySettings: Codable, Equatable {
         studyBatchSize = try c.decodeIfPresent(Int.self, forKey: .studyBatchSize) ?? 5
         ttsRate = try c.decodeIfPresent(Float.self, forKey: .ttsRate) ?? 0.48
         preferredVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredVoiceIdentifier) ?? ""
+        preferSupertonicTTS = try c.decodeIfPresent(Bool.self, forKey: .preferSupertonicTTS) ?? true
+        supertonicVoiceStyle = try c.decodeIfPresent(String.self, forKey: .supertonicVoiceStyle) ?? "M1"
+        supertonicSpeed = try c.decodeIfPresent(Float.self, forKey: .supertonicSpeed) ?? 1.00
         showExample = try c.decodeIfPresent(Bool.self, forKey: .showExample) ?? true
         allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
         reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .stepped

@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
+    @EnvironmentObject private var modelManager: SupertonicModelManager
 
     var body: some View {
         TabView(selection: $store.selectedTab) {
@@ -37,10 +38,28 @@ struct ContentView: View {
                 .tag(4)
         }
         .onAppear {
-            speech.preferredVoiceIdentifier = store.settings.preferredVoiceIdentifier
+            syncSpeechSettings()
+            SupertonicPlaybackController.shared.preloadIfReady(modelManager: modelManager)
         }
-        .onChange(of: store.settings.preferredVoiceIdentifier) { newID in
-            speech.preferredVoiceIdentifier = newID
+        .onChange(of: store.settings.preferredVoiceIdentifier) { _ in
+            syncSpeechSettings()
         }
+        .onChange(of: store.settings.preferSupertonicTTS) { _ in
+            syncSpeechSettings()
+        }
+        .onChange(of: store.settings.supertonicVoiceStyle) { _ in
+            syncSpeechSettings()
+        }
+        .onChange(of: store.settings.supertonicSpeed) { _ in
+            syncSpeechSettings()
+        }
+    }
+
+    private func syncSpeechSettings() {
+        speech.preferredVoiceIdentifier = store.settings.preferredVoiceIdentifier
+        let controller = SupertonicPlaybackController.shared
+        controller.preferSupertonic = store.settings.preferSupertonicTTS
+        controller.voiceStyle = store.settings.supertonicVoiceStyle
+        controller.speed = store.settings.supertonicSpeed
     }
 }

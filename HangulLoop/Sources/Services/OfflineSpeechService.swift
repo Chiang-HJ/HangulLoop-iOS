@@ -157,6 +157,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             stopRecordingAndEvaluate()
         }
         stopOwnVoicePlayback()
+        SupertonicPlaybackController.shared.stop()
 
         do {
             let session = AVAudioSession.sharedInstance()
@@ -170,18 +171,42 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             synthesizer.stopSpeaking(at: .immediate)
         }
 
-        let utterance = AVSpeechUtterance(string: cleaned)
-        utterance.voice = resolveBestKoreanVoice()
-        utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
-        utterance.pitchMultiplier = 1.0
-        utterance.preUtteranceDelay = 0.03
-        utterance.volume = 1.0
+        let playWithAppleTTS = { [weak self] in
+            guard let self = self else { return }
+            let utterance = AVSpeechUtterance(string: cleaned)
+            utterance.voice = self.resolveBestKoreanVoice()
+            utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+            utterance.pitchMultiplier = 1.0
+            utterance.preUtteranceDelay = 0.03
+            utterance.volume = 1.0
 
-        isSpeaking = true
-        synthesizer.speak(utterance)
+            self.isSpeaking = true
+            self.synthesizer.speak(utterance)
+        }
+
+        let modelManager = SupertonicModelManager.shared
+        let supertonicPlayer = SupertonicPlaybackController.shared
+        if supertonicPlayer.preferSupertonic && modelManager.isModelReady {
+            supertonicPlayer.speak(
+                text: cleaned,
+                modelManager: modelManager,
+                onStarted: { [weak self] in
+                    self?.isSpeaking = true
+                },
+                onFinished: { [weak self] in
+                    self?.isSpeaking = false
+                },
+                fallbackToSystem: {
+                    playWithAppleTTS()
+                }
+            )
+        } else {
+            playWithAppleTTS()
+        }
     }
 
     func stopSpeaking() {
+        SupertonicPlaybackController.shared.stop()
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }

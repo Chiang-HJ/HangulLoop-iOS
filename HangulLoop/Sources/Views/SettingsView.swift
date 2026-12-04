@@ -98,6 +98,8 @@ struct SettingsView: View {
                     Toggle("若無離線辨識包，允許暫時連線辨識", isOn: $store.settings.allowOnlineSpeechFallback)
                 }
 
+                SupertonicSettingsSection()
+
                 Section {
                     HStack {
                         Text("總單字數")

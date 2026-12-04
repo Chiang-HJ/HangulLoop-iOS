@@ -4,6 +4,11 @@ options:
   deploymentTarget:
     iOS: "15.0"
 
+packages:
+  OnnxRuntime:
+    url: https://github.com/hoangbkit/onnxruntime-swift-package-manager.git
+    revision: 6a0d3b3e0e2c6e94d528e46d7c31146c59309618
+
 targets:
   HangulLoop:
     type: application
@@ -12,6 +17,9 @@ targets:
     sources:
       - path: HangulLoop/Sources
       - path: HangulLoop/Resources
+    dependencies:
+      - package: OnnxRuntime
+        product: onnxruntime
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hangulloop.app

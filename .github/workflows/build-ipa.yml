@@ -25,6 +25,9 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Resolve Swift Package dependencies
+        run: xcodebuild -resolvePackageDependencies -project HangulLoop.xcodeproj -scheme HangulLoop
+
       - name: Build unsigned iOS app
         run: |
           xcodebuild build \
