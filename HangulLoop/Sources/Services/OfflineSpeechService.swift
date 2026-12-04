@@ -73,15 +73,14 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         hasHighQualityKoreanVoice = options.contains { $0.qualityRank >= 2 }
     }
 
-    private static let excludedNoveltyVoiceNames: Set<String> = [
-        "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos",
-        "Eddy", "Flo", "Good News", "Grandma", "Grandpa", "Jester", "Kathy",
-        "Organ", "Ralph", "Reed", "Rocko", "Sandy", "Shelley", "Superstar",
-        "Trinoids", "Whisper", "Wobble", "Zarvox"
-    ]
-
-    private static func isStandardVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
-        !excludedNoveltyVoiceNames.contains { voice.name.contains($0) }
+    private nonisolated static func isStandardVoice(_ voice: AVSpeechSynthesisVoice) -> Bool {
+        let excludedNoveltyVoiceNames: [String] = [
+            "Albert", "Bad News", "Bahh", "Bells", "Boing", "Bubbles", "Cellos",
+            "Eddy", "Flo", "Good News", "Grandma", "Grandpa", "Jester", "Kathy",
+            "Organ", "Ralph", "Reed", "Rocko", "Sandy", "Shelley", "Superstar",
+            "Trinoids", "Whisper", "Wobble", "Zarvox"
+        ]
+        return !excludedNoveltyVoiceNames.contains { voice.name.contains($0) }
     }
 
     nonisolated static func discoverVoices(prefixes: [String]) -> [KoreanVoiceOption] {
