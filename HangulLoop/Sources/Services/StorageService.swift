@@ -4,6 +4,7 @@ struct PersistedLearningData: Codable {
     var customWords: [VocabWord]
     var progressByWordID: [String: WordProgress]
     var favoriteWordIDs: [String]
+    var todayStudiedWordIDs: [String]
     var dailyActivityDateKey: String
     var todayCompletedCount: Int
     var streakDays: Int
@@ -13,6 +14,7 @@ struct PersistedLearningData: Codable {
         customWords: [VocabWord] = [],
         progressByWordID: [String: WordProgress] = [:],
         favoriteWordIDs: [String] = [],
+        todayStudiedWordIDs: [String] = [],
         dailyActivityDateKey: String = "",
         todayCompletedCount: Int = 0,
         streakDays: Int = 0,
@@ -21,6 +23,7 @@ struct PersistedLearningData: Codable {
         self.customWords = customWords
         self.progressByWordID = progressByWordID
         self.favoriteWordIDs = favoriteWordIDs
+        self.todayStudiedWordIDs = todayStudiedWordIDs
         self.dailyActivityDateKey = dailyActivityDateKey
         self.todayCompletedCount = todayCompletedCount
         self.streakDays = streakDays
@@ -32,6 +35,7 @@ struct PersistedLearningData: Codable {
         customWords = try c.decodeIfPresent([VocabWord].self, forKey: .customWords) ?? []
         progressByWordID = try c.decodeIfPresent([String: WordProgress].self, forKey: .progressByWordID) ?? [:]
         favoriteWordIDs = try c.decodeIfPresent([String].self, forKey: .favoriteWordIDs) ?? []
+        todayStudiedWordIDs = try c.decodeIfPresent([String].self, forKey: .todayStudiedWordIDs) ?? []
         dailyActivityDateKey = try c.decodeIfPresent(String.self, forKey: .dailyActivityDateKey) ?? ""
         todayCompletedCount = try c.decodeIfPresent(Int.self, forKey: .todayCompletedCount) ?? 0
         streakDays = try c.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0

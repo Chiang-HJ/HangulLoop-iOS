@@ -5,12 +5,18 @@ struct ReinforceView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
     @EnvironmentObject private var whisperManager: WhisperModelManager
+    @EnvironmentObject private var audioBook: WordAudioBookPlayer
 
     @State private var hintShown = false
+    @State private var usedAudioHint = false
     @State private var revealedViaForgot = false
     @State private var chineseInput = ""
     @State private var chineseQuizVerdict: Bool?
-    @FocusState private var isChineseFieldFocused: Bool
+    @State private var hangulInput = ""
+    @State private var koreanTypingEval: KoreanTypingEvaluation?
+    @State private var lastAutoSpokenID: UUID?
+    @State private var lastAutoSpokenAt: Date = .distantPast
+    @FocusState private var isQuizInputFocused: Bool
 
     var body: some View {
         let th = store.theme
@@ -29,32 +35,20 @@ struct ReinforceView: View {
                             VStack(spacing: 14) {
                                 promptCard(for: word, theme: th)
 
-                                if store.settings.reinforcePromptMode == .chineseToSpeech {
+                                switch store.settings.reinforcePromptMode {
+                                case .chineseToSpeech:
                                     chineseToSpeechSection(for: word, theme: th)
-                                } else {
+                                case .koreanToChineseInput:
                                     koreanToChineseInputSection(for: word, theme: th)
+                                case .chineseToKoreanInput:
+                                    chineseToKoreanInputSection(for: word, theme: th)
                                 }
                             }
                             .padding(.vertical, 6)
                             .padding(.bottom, 16)
                         }
                     } else {
-                        Spacer()
-                        VStack(spacing: 10) {
-                            Text(store.isVocabularyLoaded ? "目前篩選詞庫為空" : "正在載入分級詞庫")
-                                .font(.headline)
-                                .foregroundColor(th.textPrimary)
-                            if store.isVocabularyLoaded {
-                                Button("載入全部詞庫") {
-                                    store.settings.selectedLevel = "全部"
-                                    store.settings.selectedCategory = "全部"
-                                    store.rebuildReinforceQueue()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(th.primary)
-                            }
-                        }
-                        Spacer()
+                        emptyReinforceView(theme: th)
                     }
                 }
             }
@@ -62,12 +56,20 @@ struct ReinforceView: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 speech.refreshCapabilities()
+                autoSpeakReinforcePromptIfNeeded()
+            }
+            .onChange(of: store.selectedTab) { newTab in
+                if newTab == LearningStore.Tab.reinforce.rawValue {
+                    autoSpeakReinforcePromptIfNeeded()
+                }
             }
             .onChange(of: store.currentReinforceWord?.id) { _ in
                 resetQuestionState()
+                autoSpeakReinforcePromptIfNeeded()
             }
             .onChange(of: store.settings.reinforcePromptMode) { _ in
                 resetQuestionState()
+                autoSpeakReinforcePromptIfNeeded()
             }
         }
         .navigationViewStyle(.stack)
@@ -75,10 +77,13 @@ struct ReinforceView: View {
 
     private func resetQuestionState() {
         hintShown = false
+        usedAudioHint = false
         revealedViaForgot = false
         chineseInput = ""
         chineseQuizVerdict = nil
-        isChineseFieldFocused = false
+        hangulInput = ""
+        koreanTypingEval = nil
+        isQuizInputFocused = false
         speech.lastResult = nil
         speech.statusMessage = nil
         speech.errorMessage = nil
@@ -86,8 +91,108 @@ struct ReinforceView: View {
     }
 
     private func dismissKeyboard() {
-        isChineseFieldFocused = false
+        isQuizInputFocused = false
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
+    private func autoSpeakReinforcePromptIfNeeded() {
+        guard store.settings.autoPlayOnStudyCardAdvance,
+              !audioBook.isPlaying,
+              store.selectedTab == LearningStore.Tab.reinforce.rawValue,
+              !store.isBatchDrillFinished,
+              store.settings.reinforcePromptMode == .koreanToChineseInput,
+              let word = store.currentReinforceWord else {
+            return
+        }
+        let now = Date()
+        if lastAutoSpokenID == word.id && now.timeIntervalSince(lastAutoSpokenAt) < 0.6 {
+            return
+        }
+        lastAutoSpokenID = word.id
+        lastAutoSpokenAt = now
+        speech.speak(word.korean, rate: store.settings.ttsRate)
+    }
+
+    @ViewBuilder
+    private func emptyReinforceView(theme th: AppThemePalette) -> some View {
+        let isTodayMode = store.settings.reinforcePoolMode == .todayLearned
+        let hasHistoricalLearned = store.allLearnedCountInFilter > 0
+
+        Spacer()
+        VStack(spacing: 14) {
+            GoogleIcon(name: "gicon_school", size: 42, color: th.primary)
+
+            Text(isTodayMode ? "今天還沒有記住新的單字" : "尚未有已學習單字")
+                .font(th.editorialHeadingFont(size: 19, weight: .bold))
+                .foregroundColor(th.textPrimary)
+
+            Text(
+                isTodayMode
+                    ? "強化記憶只會抽考您今天在「單字練習」按過記住的單字；先學第一組字卡，或改用已學習單字無限輪迴。"
+                    : "強化記憶只抽考曾經在「單字練習」學會的單字（不混入未學新字）。請先到單字練習記住第一組單字。"
+            )
+            .font(.subheadline)
+            .foregroundColor(th.textSecondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 8)
+
+            VStack(spacing: 10) {
+                Button {
+                    store.selectedTab = LearningStore.Tab.study.rawValue
+                } label: {
+                    GoogleIconLabel(title: "前往單字練習學一組", icon: "gicon_style", size: 16)
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: th.primary,
+                            foreground: .white,
+                            cornerRadius: 12,
+                            showShadow: th.isEditorial
+                        )
+                }
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+
+                if isTodayMode && hasHistoricalLearned {
+                    Button {
+                        store.settings.reinforcePoolMode = .allLearnedLoop
+                        store.rebuildReinforceQueue()
+                    } label: {
+                        GoogleIconLabel(
+                            title: "改抽已學習單字無限輪迴（\(store.allLearnedCountInFilter) 詞）",
+                            icon: "gicon_refresh",
+                            size: 15
+                        )
+                        .font(.subheadline.weight(.bold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .editorialCard(theme: th, cornerRadius: 12, elevated: false)
+                        .foregroundColor(th.textPrimary)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+                } else if !isTodayMode && store.settings.selectedLevel != "全部" {
+                    Button {
+                        store.settings.selectedLevel = "全部"
+                        store.settings.selectedCategory = "全部"
+                        store.rebuildReinforceQueue()
+                    } label: {
+                        Text("切換至全部分級搜尋已學習單字")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .editorialCard(theme: th, cornerRadius: 12, elevated: false)
+                            .foregroundColor(th.textPrimary)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .padding(18)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
+        .padding(.horizontal)
+        Spacer()
     }
 
     // MARK: - Header Controls
@@ -120,10 +225,12 @@ struct ReinforceView: View {
                                 store.settings.reinforcePoolMode = poolMode
                                 store.rebuildReinforceQueue()
                             } label: {
+                                let count = poolMode == .todayLearned ? store.todayLearnedCountInFilter : store.allLearnedCountInFilter
+                                let labelText = "\(poolMode.rawValue) (\(count))"
                                 if store.settings.reinforcePoolMode == poolMode {
-                                    Label(poolMode.rawValue, systemImage: "checkmark")
+                                    Label(labelText, systemImage: "checkmark")
                                 } else {
-                                    Text(poolMode.rawValue)
+                                    Text(labelText)
                                 }
                             }
                         }
@@ -173,9 +280,9 @@ struct ReinforceView: View {
             HStack {
                 Text("本輪 \(store.sessionReviewedCount) 題")
                 Spacer()
-                Text("今日 \(store.todayCompletedCount)/\(store.settings.dailyGoalTarget)")
+                Text("本日學習 \(store.todayLearnedCountInFilter) 詞")
                 Spacer()
-                Text("待複習 \(store.dueCount)")
+                Text("已學累計 \(store.allLearnedCountInFilter) 詞")
             }
             .font(th.indexTagFont(size: 11, weight: .medium))
             .foregroundColor(th.textSecondary)
@@ -189,15 +296,17 @@ struct ReinforceView: View {
     private func promptCard(for word: VocabWord, theme th: AppThemePalette) -> some View {
         let prog = store.progress(for: word)
         let lvlColor = th.levelColor(for: word.level)
-        let isChinesePrompt = store.settings.reinforcePromptMode == .chineseToSpeech
-        let hasMatchedSpeech = isChinesePrompt && speech.lastResult?.targetText == word.korean
-        let isAnsweredInput = !isChinesePrompt && chineseQuizVerdict != nil
+        let promptMode = store.settings.reinforcePromptMode
+        let isChinesePrompt = promptMode != .koreanToChineseInput
+        let hasMatchedSpeech = (promptMode == .chineseToSpeech) && (speech.lastResult?.targetText == word.korean)
+        let isAnsweredInput = (promptMode == .koreanToChineseInput && chineseQuizVerdict != nil)
+            || (promptMode == .chineseToKoreanInput && koreanTypingEval != nil)
         let revealFull = revealedViaForgot || hasMatchedSpeech || isAnsweredInput
 
         return VStack(spacing: 12) {
             HStack(spacing: 6) {
                 EditorialIssueBadge(
-                    text: store.settings.reinforcePromptMode.rawValue,
+                    text: promptMode.badgeLabel,
                     theme: th,
                     tint: th.accent,
                     softFill: th.slateSoft
@@ -239,18 +348,27 @@ struct ReinforceView: View {
                     .foregroundColor(th.textPrimary)
                     .multilineTextAlignment(.center)
 
-                if hintShown && !revealFull {
+                if (hintShown || usedAudioHint) && !revealFull {
                     let firstChar = word.korean.first.map(String.init) ?? ""
-                    HStack(spacing: 5) {
-                        GoogleIcon(name: "gicon_lightbulb", size: 14, color: th.warning)
-                        Text("提示：首字「\(firstChar)」· 共 \(word.korean.count) 字")
+                    VStack(spacing: 4) {
+                        if hintShown {
+                            HStack(spacing: 5) {
+                                GoogleIcon(name: "gicon_lightbulb", size: 14, color: th.warning)
+                                Text("提示：首字「\(firstChar)」· 共 \(word.korean.count) 字")
+                            }
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(th.cardAlt)
+                            .foregroundColor(th.textSecondary)
+                            .cornerRadius(10)
+                        }
+                        if usedAudioHint {
+                            Text("已聽發音提示 · 本題將提高後續複習比重")
+                                .font(th.indexTagFont(size: 10, weight: .semibold))
+                                .foregroundColor(th.warning)
+                        }
                     }
-                    .font(.caption.weight(.medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(th.cardAlt)
-                    .foregroundColor(th.textSecondary)
-                    .cornerRadius(10)
                 }
 
                 if revealFull {
@@ -322,76 +440,7 @@ struct ReinforceView: View {
 
             EditorialRuleDivider(theme: th)
 
-            HStack(spacing: 10) {
-                if !revealFull {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            hintShown = true
-                        }
-                    } label: {
-                        GoogleIconLabel(
-                            title: isChinesePrompt ? "首字提示" : "羅馬拼音",
-                            icon: "gicon_visibility",
-                            size: 14
-                        )
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 6)
-                        .background(th.cardAlt)
-                        .foregroundColor(th.textPrimary)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9)
-                                .stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1)
-                        )
-                        .cornerRadius(9)
-                    }
-                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
-
-                    Button {
-                        AppHaptics.lightTap()
-                        dismissKeyboard()
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            revealedViaForgot = true
-                            if !isChinesePrompt {
-                                chineseQuizVerdict = false
-                            }
-                        }
-                        speech.speak(word.korean, rate: store.settings.ttsRate)
-                    } label: {
-                        GoogleIconLabel(title: "看完整解析", icon: "gicon_lightbulb", size: 14)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(th.warningSoft)
-                            .foregroundColor(th.warning)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9)
-                                    .stroke(th.isEditorial ? th.warning.opacity(0.45) : Color.clear, lineWidth: 1)
-                            )
-                            .cornerRadius(9)
-                    }
-                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
-                }
-
-                if !isChinesePrompt || revealFull {
-                    Button {
-                        AppHaptics.lightTap()
-                        speech.speak(word.korean, rate: store.settings.ttsRate)
-                    } label: {
-                        GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 14)
-                            .font(.caption.weight(.bold))
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(th.accentSoft))
-                            .foregroundColor(th.primary)
-                            .overlay(
-                                Capsule()
-                                    .stroke(th.isEditorial ? th.primary.opacity(0.42) : Color.clear, lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
-                }
-            }
+            promptHintButtonsRow(for: word, promptMode: promptMode, isChinesePrompt: isChinesePrompt, revealFull: revealFull, theme: th)
 
             if revealFull {
                 WordMemoryAndHighlighterCard(word: word) { text in
@@ -405,6 +454,113 @@ struct ReinforceView: View {
         .frame(maxWidth: .infinity, minHeight: 205)
         .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
         .padding(.horizontal)
+    }
+
+    private func promptHintButtonsRow(
+        for word: VocabWord,
+        promptMode: ReinforcePromptMode,
+        isChinesePrompt: Bool,
+        revealFull: Bool,
+        theme th: AppThemePalette
+    ) -> some View {
+        HStack(spacing: 8) {
+            if !revealFull {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        hintShown = true
+                    }
+                } label: {
+                    GoogleIconLabel(
+                        title: isChinesePrompt ? "首字提示" : "羅馬拼音",
+                        icon: "gicon_visibility",
+                        size: 14
+                    )
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(th.cardAlt)
+                    .foregroundColor(th.textPrimary)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9)
+                            .stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1)
+                    )
+                    .cornerRadius(9)
+                }
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
+
+                if isChinesePrompt {
+                    Button {
+                        AppHaptics.lightTap()
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            usedAudioHint = true
+                        }
+                        speech.speak(word.korean, rate: store.settings.ttsRate)
+                    } label: {
+                        GoogleIconLabel(
+                            title: usedAudioHint ? "重聽提示音" : "聽發音(加比重)",
+                            icon: "gicon_volume_up",
+                            size: 14
+                        )
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(th.accentSoft))
+                        .foregroundColor(th.primary)
+                        .overlay(
+                            Capsule()
+                                .stroke(th.isEditorial ? th.primary.opacity(0.42) : Color.clear, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
+                }
+
+                Button {
+                    AppHaptics.lightTap()
+                    dismissKeyboard()
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        revealedViaForgot = true
+                        if promptMode == .koreanToChineseInput {
+                            chineseQuizVerdict = false
+                        } else if promptMode == .chineseToKoreanInput {
+                            koreanTypingEval = HangulAnalyzer.evaluateKoreanTypingAnswer(userInput: "", expectedKorean: word.korean)
+                        }
+                    }
+                    speech.speak(word.korean, rate: store.settings.ttsRate)
+                } label: {
+                    GoogleIconLabel(title: "看解析", icon: "gicon_lightbulb", size: 14)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(th.warningSoft)
+                        .foregroundColor(th.warning)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .stroke(th.isEditorial ? th.warning.opacity(0.45) : Color.clear, lineWidth: 1)
+                        )
+                        .cornerRadius(9)
+                }
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
+            }
+
+            if !isChinesePrompt || revealFull {
+                Button {
+                    AppHaptics.lightTap()
+                    speech.speak(word.korean, rate: store.settings.ttsRate)
+                } label: {
+                    GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 14)
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(th.accentSoft))
+                        .foregroundColor(th.primary)
+                        .overlay(
+                            Capsule()
+                                .stroke(th.isEditorial ? th.primary.opacity(0.42) : Color.clear, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
+            }
+        }
     }
 
     // MARK: - Mode 1: 看中文唸韓文 (Whisper / Unbiased Speech Recognition)
@@ -433,7 +589,8 @@ struct ReinforceView: View {
             .padding(.horizontal)
 
             if let result = matchedResult {
-                let suggested = store.suggestedRating(accuracy: result.accuracyPercent, usedHint: hintShown || revealedViaForgot)
+                let usedAnyHint = hintShown || revealedViaForgot || usedAudioHint
+                let suggested = store.suggestedRating(accuracy: result.accuracyPercent, usedHint: usedAnyHint)
                 let intervalDesc = store.previewIntervalText(for: word, rating: suggested)
 
                 VStack(spacing: 10) {
@@ -447,8 +604,8 @@ struct ReinforceView: View {
                             Text("建議紀錄：\(suggested.rawValue)（\(intervalDesc)）")
                                 .font(.subheadline.weight(.bold))
                                 .foregroundColor(th.textPrimary)
-                            if (hintShown || revealedViaForgot) && result.accuracyPercent >= 85 {
-                                Text("本次有查看提示或正解，建議再複習一次鞏固記憶。")
+                            if usedAnyHint && result.accuracyPercent >= 85 {
+                                Text("本次有使用發音或字面提示，將保留較短複習間隔並提高出現比重。")
                                     .font(.caption2)
                                     .foregroundColor(th.textSecondary)
                             }
@@ -458,7 +615,7 @@ struct ReinforceView: View {
 
                     Button {
                         AppHaptics.lightTap()
-                        store.submitReinforceReview(for: word, rating: suggested)
+                        store.submitReinforceReview(for: word, rating: suggested, usedHint: hintShown || usedAudioHint)
                     } label: {
                         Text(suggested == .again ? "排入重練，下一題" : "確認紀錄，下一題")
                             .font(.subheadline.weight(.bold))
@@ -494,7 +651,7 @@ struct ReinforceView: View {
                         if suggested == .again || suggested == .hard {
                             Button {
                                 AppHaptics.lightTap()
-                                store.submitReinforceReview(for: word, rating: .good)
+                                store.submitReinforceReview(for: word, rating: .good, usedHint: hintShown || usedAudioHint)
                             } label: {
                                 GoogleIconLabel(title: "手動標記記得", icon: "gicon_thumb_up", size: 15)
                                     .font(.caption.weight(.semibold))
@@ -516,7 +673,7 @@ struct ReinforceView: View {
                 HStack(spacing: 10) {
                     Button {
                         AppHaptics.lightTap()
-                        store.submitReinforceReview(for: word, rating: .again)
+                        store.submitReinforceReview(for: word, rating: .again, usedHint: true)
                     } label: {
                         Text("排入重練，下一題")
                             .font(.subheadline.weight(.bold))
@@ -534,7 +691,7 @@ struct ReinforceView: View {
 
                     Button {
                         AppHaptics.lightTap()
-                        store.submitReinforceReview(for: word, rating: .good)
+                        store.submitReinforceReview(for: word, rating: .good, usedHint: true)
                     } label: {
                         Text("想起來了，下一題")
                             .font(.subheadline.weight(.bold))
@@ -570,7 +727,7 @@ struct ReinforceView: View {
                                 .stroke(th.isEditorial ? th.inkBorder : th.border, lineWidth: th.tileLineWidth)
                         )
                         .cornerRadius(th.controlCornerRadius)
-                        .focused($isChineseFieldFocused)
+                        .focused($isQuizInputFocused)
                         .submitLabel(.done)
                         .disabled(chineseQuizVerdict != nil)
                         .onSubmit {
@@ -628,7 +785,7 @@ struct ReinforceView: View {
                         HStack(spacing: 10) {
                             Button {
                                 AppHaptics.lightTap()
-                                store.submitReinforceReview(for: word, rating: hintShown ? .good : .easy)
+                                store.submitReinforceReview(for: word, rating: hintShown ? .good : .easy, usedHint: hintShown)
                             } label: {
                                 Text("太好了，下一題")
                                     .font(.subheadline.weight(.bold))
@@ -646,7 +803,7 @@ struct ReinforceView: View {
 
                             Button {
                                 AppHaptics.lightTap()
-                                store.submitReinforceReview(for: word, rating: .hard)
+                                store.submitReinforceReview(for: word, rating: .hard, usedHint: hintShown)
                             } label: {
                                 Text("有點勉強 (明早複習)")
                                     .font(.caption.weight(.semibold))
@@ -661,7 +818,7 @@ struct ReinforceView: View {
                         HStack(spacing: 10) {
                             Button {
                                 AppHaptics.lightTap()
-                                store.submitReinforceReview(for: word, rating: .again)
+                                store.submitReinforceReview(for: word, rating: .again, usedHint: hintShown || revealedViaForgot)
                             } label: {
                                 Text("排入重練，下一題")
                                     .font(.subheadline.weight(.bold))
@@ -679,7 +836,7 @@ struct ReinforceView: View {
 
                             Button {
                                 AppHaptics.lightTap()
-                                store.submitReinforceReview(for: word, rating: .good)
+                                store.submitReinforceReview(for: word, rating: .good, usedHint: hintShown || revealedViaForgot)
                             } label: {
                                 Text("意思同義，算對")
                                     .font(.caption.weight(.semibold))
@@ -718,6 +875,247 @@ struct ReinforceView: View {
             chineseQuizVerdict = passed
         }
         if passed {
+            AppHaptics.success()
+        } else {
+            AppHaptics.lightTap()
+        }
+        speech.speak(word.korean, rate: store.settings.ttsRate)
+    }
+
+    // MARK: - Mode 3: 看中文寫韓文 (韓文鍵盤拼寫輸入)
+
+    private func chineseToKoreanInputSection(for word: VocabWord, theme th: AppThemePalette) -> some View {
+        let empty = hangulInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("請切換韓文鍵盤輸入對應韓文")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(th.textSecondary)
+
+                HStack(spacing: 8) {
+                    TextField("輸入韓文拼寫（例如：한국어）…", text: $hangulInput)
+                        .textFieldStyle(.plain)
+                        .disableAutocorrection(true)
+                        .textInputAutocapitalization(.never)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(th.cardAlt)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: th.controlCornerRadius)
+                                .stroke(th.isEditorial ? th.inkBorder : th.border, lineWidth: th.tileLineWidth)
+                        )
+                        .cornerRadius(th.controlCornerRadius)
+                        .focused($isQuizInputFocused)
+                        .submitLabel(.done)
+                        .disabled(koreanTypingEval != nil)
+                        .onSubmit {
+                            if koreanTypingEval == nil {
+                                submitKoreanTypingAnswer(for: word)
+                            }
+                        }
+
+                    if koreanTypingEval == nil {
+                        Button {
+                            submitKoreanTypingAnswer(for: word)
+                        } label: {
+                            Text("檢查拼字")
+                                .font(.subheadline.weight(.bold))
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 11)
+                                .editorialStampSurface(
+                                    theme: th,
+                                    background: empty ? th.chipBackground : th.primary,
+                                    foreground: empty ? th.textSecondary : .white,
+                                    cornerRadius: th.controlCornerRadius,
+                                    showShadow: th.isEditorial && !empty
+                                )
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial && !empty))
+                        .disabled(empty)
+                    }
+                }
+            }
+            .padding(14)
+            .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
+            .padding(.horizontal)
+
+            if let eval = koreanTypingEval {
+                koreanTypingResultCard(eval: eval, for: word, theme: th)
+            }
+        }
+    }
+
+    private func koreanTypingResultCard(eval: KoreanTypingEvaluation, for word: VocabWord, theme th: AppThemePalette) -> some View {
+        let usedAnyHint = hintShown || usedAudioHint
+        let passedCleanly = eval.isExactMatch && !revealedViaForgot
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                GoogleIcon(
+                    name: passedCleanly ? "gicon_check_circle" : "gicon_warning",
+                    size: 20,
+                    color: passedCleanly ? (usedAnyHint ? th.warning : th.success) : th.warning
+                )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(
+                        revealedViaForgot
+                            ? "已展開正解字卡"
+                            : (eval.isExactMatch
+                                ? (usedAnyHint ? "拼寫正確（曾聽／看提示，列為尚未完全熟練）" : "拼寫完全正確")
+                                : "拼寫略有差異（相似度 \(eval.accuracyPercent)%）")
+                    )
+                    .font(th.editorialHeadingFont(size: 15, weight: .bold))
+                    .foregroundColor(passedCleanly ? (usedAnyHint ? th.warning : th.success) : th.warning)
+
+                    Text("正確韓文：\(word.korean)" + (word.romanization.isEmpty ? "" : " [\(word.romanization)]"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(th.textPrimary)
+                }
+                Spacer()
+            }
+
+            if !eval.syllableDiffs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(eval.syllableDiffs) { diff in
+                            let fg: Color = {
+                                switch diff.status {
+                                case .exact: return th.success
+                                case .partial: return th.warning
+                                case .missing: return th.danger
+                                }
+                            }()
+                            let bg: Color = {
+                                switch diff.status {
+                                case .exact: return th.successSoft
+                                case .partial: return th.warningSoft
+                                case .missing: return th.danger.opacity(0.14)
+                                }
+                            }()
+                            VStack(spacing: 2) {
+                                Text(diff.targetChar)
+                                    .font(.system(size: 18, weight: .bold))
+                                Text(diff.note)
+                                    .font(.caption2)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .background(bg)
+                            .foregroundColor(fg)
+                            .cornerRadius(8)
+                        }
+                    }
+                }
+            }
+
+            if passedCleanly {
+                HStack(spacing: 10) {
+                    Button {
+                        AppHaptics.lightTap()
+                        store.submitReinforceReview(
+                            for: word,
+                            rating: usedAnyHint ? .hard : .easy,
+                            usedHint: usedAnyHint
+                        )
+                    } label: {
+                        Text(usedAnyHint ? "已加深比重，下一題" : "太好了，下一題")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .editorialStampSurface(
+                                theme: th,
+                                background: usedAnyHint ? th.warning : th.success,
+                                foreground: .white,
+                                cornerRadius: 12,
+                                showShadow: th.isEditorial
+                            )
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+
+                    if !usedAnyHint {
+                        Button {
+                            AppHaptics.lightTap()
+                            store.submitReinforceReview(for: word, rating: .hard, usedHint: false)
+                        } label: {
+                            Text("有點勉強 (明早複習)")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 12)
+                                .editorialCard(theme: th, cornerRadius: 12, backgroundColor: th.cardAlt, elevated: false)
+                                .foregroundColor(th.textPrimary)
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+                    } else {
+                        Button {
+                            AppHaptics.lightTap()
+                            store.submitReinforceReview(for: word, rating: .again, usedHint: true)
+                        } label: {
+                            Text("排入本輪重練")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 12)
+                                .editorialCard(theme: th, cornerRadius: 12, backgroundColor: th.cardAlt, elevated: false)
+                                .foregroundColor(th.textPrimary)
+                        }
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+                    }
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Button {
+                        AppHaptics.lightTap()
+                        store.submitReinforceReview(for: word, rating: .again, usedHint: usedAnyHint || revealedViaForgot)
+                    } label: {
+                        Text("排入重練，下一題")
+                            .font(.subheadline.weight(.bold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .editorialStampSurface(
+                                theme: th,
+                                background: th.warning,
+                                foreground: .white,
+                                cornerRadius: 12,
+                                showShadow: th.isEditorial
+                            )
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+
+                    Button {
+                        AppHaptics.lightTap()
+                        store.submitReinforceReview(for: word, rating: .good, usedHint: usedAnyHint || revealedViaForgot)
+                    } label: {
+                        Text("算我寫對，下一題")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 12)
+                            .editorialCard(theme: th, cornerRadius: 12, backgroundColor: th.cardAlt, elevated: false)
+                            .foregroundColor(th.textPrimary)
+                    }
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+                }
+            }
+        }
+        .padding(14)
+        .editorialCard(
+            theme: th,
+            cornerRadius: th.cardCornerRadius,
+            borderColor: passedCleanly ? (usedAnyHint ? th.warning : th.success) : th.warning,
+            elevated: true
+        )
+        .padding(.horizontal)
+    }
+
+    private func submitKoreanTypingAnswer(for word: VocabWord) {
+        let trimmed = hangulInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        dismissKeyboard()
+
+        let eval = HangulAnalyzer.evaluateKoreanTypingAnswer(userInput: trimmed, expectedKorean: word.korean)
+        withAnimation(.easeInOut(duration: 0.2)) {
+            koreanTypingEval = eval
+        }
+        if eval.isExactMatch {
             AppHaptics.success()
         } else {
             AppHaptics.lightTap()

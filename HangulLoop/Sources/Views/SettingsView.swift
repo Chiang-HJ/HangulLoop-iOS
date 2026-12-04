@@ -31,7 +31,7 @@ struct SettingsView: View {
                         }
                     }
 
-                    Toggle("單字練習換卡時自動發音", isOn: $store.settings.autoPlayOnStudyCardAdvance)
+                    Toggle("字卡出現時自動先播放發音", isOn: $store.settings.autoPlayOnStudyCardAdvance)
                 }
 
                 SupertonicSettingsSection()

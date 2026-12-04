@@ -12,11 +12,14 @@ enum AlphabetTabSection: String, CaseIterable, Identifiable {
 struct AlphabetView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
+    @EnvironmentObject private var audioBook: WordAudioBookPlayer
 
     @State private var topic: BasicFoundationTopic = .hangul
     @State private var section: AlphabetTabSection = .chart
     @State private var showStructureGuide: Bool = false
     @State private var selectedLetter: HangulLetter = HangulAlphabetData.basicConsonants[0]
+    @State private var lastAutoSpokenKey: String = ""
+    @State private var lastAutoSpokenAt: Date = .distantPast
 
     // 數字時間組合互動狀態
     @State private var interactiveHour: Int = 3
@@ -116,9 +119,49 @@ struct AlphabetView: View {
                 if quizOptions.isEmpty {
                     nextQuizQuestion(autoPlay: false)
                 }
+                autoPlayVisibleCard()
+            }
+            .onChange(of: store.selectedTab) { newTab in
+                if newTab == LearningStore.Tab.alphabet.rawValue {
+                    autoPlayVisibleCard()
+                }
+            }
+            .onChange(of: topic) { _ in
+                autoPlayVisibleCard()
+            }
+            .onChange(of: section) { _ in
+                autoPlayVisibleCard()
             }
         }
         .navigationViewStyle(.stack)
+    }
+
+    private func autoPlayVisibleCard() {
+        guard store.settings.autoPlayOnStudyCardAdvance,
+              !audioBook.isPlaying,
+              store.selectedTab == LearningStore.Tab.alphabet.rawValue,
+              topic == .hangul else {
+            return
+        }
+        let spokenTarget: String
+        switch section {
+        case .chart:
+            spokenTarget = selectedLetter.sampleSyllable
+        case .builder:
+            spokenTarget = composedSyllable
+        case .quiz:
+            spokenTarget = quizTarget.sampleSyllable
+        case .rules:
+            return
+        }
+        let now = Date()
+        let key = "\(section.rawValue)|\(spokenTarget)"
+        if lastAutoSpokenKey == key && now.timeIntervalSince(lastAutoSpokenAt) < 0.6 {
+            return
+        }
+        lastAutoSpokenKey = key
+        lastAutoSpokenAt = now
+        speech.speak(spokenTarget, rate: store.settings.ttsRate, preferBundled40Pack: true)
     }
 
     // MARK: - 1. 40 音與寫字

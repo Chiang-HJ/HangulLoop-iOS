@@ -3,11 +3,14 @@ import SwiftUI
 struct WordStudyView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
+    @EnvironmentObject private var audioBook: WordAudioBookPlayer
 
     @State private var showRomanization = false
     @State private var isFlipped = false
     @State private var revealedViaForgot = false
     @State private var dragOffsetX: CGFloat = 0
+    @State private var lastAutoSpokenID: UUID?
+    @State private var lastAutoSpokenAt: Date = .distantPast
 
     var body: some View {
         let th = store.theme
@@ -51,17 +54,40 @@ struct WordStudyView: View {
             }
             .navigationTitle("單字練習")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                autoPlayCurrentStudyWordIfVisible()
+            }
+            .onChange(of: store.selectedTab) { newTab in
+                if newTab == LearningStore.Tab.study.rawValue {
+                    autoPlayCurrentStudyWordIfVisible()
+                }
+            }
             .onChange(of: store.currentStudyWord?.id) { _ in
                 showRomanization = false
                 isFlipped = false
                 revealedViaForgot = false
                 dragOffsetX = 0
-                if store.settings.autoPlayOnStudyCardAdvance, let word = store.currentStudyWord {
-                    speech.speak(word.korean, rate: store.settings.ttsRate)
-                }
+                autoPlayCurrentStudyWordIfVisible()
             }
         }
         .navigationViewStyle(.stack)
+    }
+
+    private func autoPlayCurrentStudyWordIfVisible() {
+        guard store.settings.autoPlayOnStudyCardAdvance,
+              !audioBook.isPlaying,
+              store.selectedTab == LearningStore.Tab.study.rawValue,
+              !store.isStudyBatchCompleted,
+              let word = store.currentStudyWord else {
+            return
+        }
+        let now = Date()
+        if lastAutoSpokenID == word.id && now.timeIntervalSince(lastAutoSpokenAt) < 0.6 {
+            return
+        }
+        lastAutoSpokenID = word.id
+        lastAutoSpokenAt = now
+        speech.speak(word.korean, rate: store.settings.ttsRate)
     }
 
     // MARK: - Daily Micro Goal Header
@@ -576,23 +602,25 @@ struct WordStudyView: View {
     // MARK: - Batch Completion Summary
 
     private func batchCompletedView(theme th: AppThemePalette) -> some View {
-        ScrollView {
+        let uniqueWords = store.uniqueStudyBatchWords
+
+        return ScrollView {
             VStack(spacing: 16) {
                 GoogleIcon(name: "gicon_check_circle", size: 46, color: th.success)
                     .padding(.top, 12)
 
-                Text("完成這組 \(store.studyBatch.count) 個單字")
+                Text("完成這組 \(uniqueWords.count) 個單字")
                     .font(th.editorialHeadingFont(size: 20, weight: .bold))
                     .foregroundColor(th.textPrimary)
 
                 VStack(spacing: 8) {
-                    ForEach(Array(store.studyBatch.enumerated()), id: \.element.id) { idx, item in
+                    ForEach(Array(uniqueWords.enumerated()), id: \.element.id) { idx, item in
                         batchCompletedRow(index: idx, item: item, theme: th)
                     }
                 }
                 .padding(.horizontal)
 
-                batchCompletedActions(theme: th)
+                batchCompletedActions(words: uniqueWords, theme: th)
             }
             .padding(.bottom, 20)
         }
@@ -636,14 +664,14 @@ struct WordStudyView: View {
         .editorialCard(theme: th, cornerRadius: th.tileRadius, elevated: false)
     }
 
-    private func batchCompletedActions(theme th: AppThemePalette) -> some View {
+    private func batchCompletedActions(words: [VocabWord], theme th: AppThemePalette) -> some View {
         VStack(spacing: 10) {
             Button {
-                store.startBatchReinforce(words: store.studyBatch)
+                store.startBatchReinforce(words: words)
             } label: {
                 HStack(spacing: 6) {
                     GoogleIcon(name: "gicon_mic", size: 17, color: .white)
-                    Text("用這 \(store.studyBatch.count) 個字進行強化練習")
+                    Text("用這 \(words.count) 個字進行強化練習")
                 }
                 .font(.subheadline.weight(.bold))
                 .frame(maxWidth: .infinity)

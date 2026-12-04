@@ -226,6 +226,7 @@ struct WordBankView: View {
                 WordDetailSheet(word: word)
                     .environmentObject(store)
                     .environmentObject(speech)
+                    .environmentObject(audioBook)
             }
             .sheet(isPresented: $showAudioBookSheet) {
                 WordAudioBookSheet(
@@ -358,6 +359,7 @@ private struct WordDetailSheet: View {
     let word: VocabWord
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
+    @EnvironmentObject private var audioBook: WordAudioBookPlayer
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -471,6 +473,11 @@ private struct WordDetailSheet: View {
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
+        .onAppear {
+            if store.settings.autoPlayOnStudyCardAdvance && !audioBook.isPlaying {
+                speech.speak(word.korean, rate: store.settings.ttsRate)
+            }
+        }
     }
 }
 
@@ -539,6 +546,11 @@ private struct AddWordSheet: View {
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
+        .onAppear {
+            if store.settings.autoPlayOnStudyCardAdvance && !audioBook.isPlaying {
+                speech.speak(word.korean, rate: store.settings.ttsRate)
+            }
+        }
     }
 }
 
@@ -613,5 +625,10 @@ private struct BatchImportSheet: View {
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
+        .onAppear {
+            if store.settings.autoPlayOnStudyCardAdvance && !audioBook.isPlaying {
+                speech.speak(word.korean, rate: store.settings.ttsRate)
+            }
+        }
     }
 }

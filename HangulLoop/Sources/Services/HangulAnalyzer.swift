@@ -1,5 +1,12 @@
 import Foundation
 
+struct KoreanTypingEvaluation {
+    let isExactMatch: Bool
+    let accuracyPercent: Int
+    let syllableDiffs: [SyllableDiff]
+    let feedback: String
+}
+
 enum HangulAnalyzer {
     static let choseong: [String] = [
         "ㄱ", "ㄲ", "ㄴ", "ㄷ", "ㄸ", "ㄹ", "ㅁ", "ㅂ", "ㅃ",
@@ -170,6 +177,83 @@ enum HangulAnalyzer {
         return false
     }
 
+    private static func scoreJamoSimilarity(expectedJamo: [String], actualJamo: [String]) -> Int {
+        guard !expectedJamo.isEmpty, !actualJamo.isEmpty else { return 0 }
+        let maxLen = max(expectedJamo.count, actualJamo.count)
+        let dist = levenshteinDistance(expectedJamo, actualJamo)
+        let raw = max(0.0, 1.0 - Double(dist) / Double(maxLen))
+        return Int((raw * 100.0).rounded())
+    }
+
+    private static func buildSyllableDiffs(
+        targetChars: [String],
+        actualChars: [String],
+        mismatchPrefix: String,
+        missingNote: String
+    ) -> [SyllableDiff] {
+        var diffs: [SyllableDiff] = []
+        for (idx, tChar) in targetChars.enumerated() {
+            let aChar = idx < actualChars.count ? actualChars[idx] : nil
+            if let aChar = aChar {
+                if tChar == aChar {
+                    diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: aChar, status: .exact, note: "完全符合"))
+                } else {
+                    let tj = decomposeToJamo(tChar)
+                    let aj = decomposeToJamo(aChar)
+                    let shared = Set(tj).intersection(Set(aj))
+                    if !shared.isEmpty {
+                        let detail = describeDifference(targetJamo: tj, heardJamo: aj)
+                        diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: aChar, status: .partial, note: detail))
+                    } else {
+                        diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: aChar, status: .missing, note: "\(mismatchPrefix) \(aChar)"))
+                    }
+                }
+            } else {
+                diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: nil, status: .missing, note: missingNote))
+            }
+        }
+        return diffs
+    }
+
+    static func evaluateKoreanTypingAnswer(
+        userInput: String,
+        expectedKorean: String
+    ) -> KoreanTypingEvaluation {
+        let normalizedTarget = expectedKorean.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedInput = userInput.precomposedStringWithCanonicalMapping.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let targetChars = cleanComparableCharacters(normalizedTarget)
+        let typedChars = cleanComparableCharacters(normalizedInput)
+        let isExact = !targetChars.isEmpty && targetChars == typedChars
+
+        let accuracy = isExact ? 100 : scoreJamoSimilarity(
+            expectedJamo: decomposeToJamo(normalizedTarget),
+            actualJamo: decomposeToJamo(normalizedInput)
+        )
+        let diffs = buildSyllableDiffs(
+            targetChars: targetChars,
+            actualChars: typedChars,
+            mismatchPrefix: "輸入為",
+            missingNote: "未輸入"
+        )
+
+        let feedback: String
+        if isExact {
+            feedback = "拼寫完全正確！"
+        } else if accuracy >= 70 {
+            feedback = "非常接近！請對照上方橘色字母細微差異。"
+        } else {
+            feedback = "拼寫略有差異，建議對照正解與逐音節差異再複習一次。"
+        }
+
+        return KoreanTypingEvaluation(
+            isExactMatch: isExact,
+            accuracyPercent: accuracy,
+            syllableDiffs: diffs,
+            feedback: feedback
+        )
+    }
+
     static func evaluatePronunciation(
         target: String,
         phoneticTarget: String? = nil,
@@ -187,17 +271,9 @@ enum HangulAnalyzer {
         let targetJamo = decomposeToJamo(trimmedTarget)
         let heardJamo = decomposeToJamo(trimmedHeard)
 
-        func scoreAgainst(expectedJamo: [String]) -> Int {
-            guard !expectedJamo.isEmpty, !heardJamo.isEmpty else { return 0 }
-            let maxLen = max(expectedJamo.count, heardJamo.count)
-            let dist = levenshteinDistance(expectedJamo, heardJamo)
-            let raw = max(0.0, 1.0 - Double(dist) / Double(maxLen))
-            return Int((raw * 100.0).rounded())
-        }
-
-        var accuracy = scoreAgainst(expectedJamo: targetJamo)
+        var accuracy = scoreJamoSimilarity(expectedJamo: targetJamo, actualJamo: heardJamo)
         if let phonetic = phoneticTarget?.trimmingCharacters(in: .whitespacesAndNewlines), !phonetic.isEmpty {
-            let phoneticScore = scoreAgainst(expectedJamo: decomposeToJamo(phonetic))
+            let phoneticScore = scoreJamoSimilarity(expectedJamo: decomposeToJamo(phonetic), actualJamo: heardJamo)
             accuracy = max(accuracy, phoneticScore)
         }
 
@@ -205,27 +281,12 @@ enum HangulAnalyzer {
             value > 0 ? Int((min(max(value, 0), 1) * 100).rounded()) : nil
         }
 
-        var diffs: [SyllableDiff] = []
-        for (idx, tChar) in targetChars.enumerated() {
-            let hChar = idx < heardChars.count ? heardChars[idx] : nil
-            if let hChar = hChar {
-                if tChar == hChar {
-                    diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: hChar, status: .exact, note: "完全符合"))
-                } else {
-                    let tj = decomposeToJamo(tChar)
-                    let hj = decomposeToJamo(hChar)
-                    let shared = Set(tj).intersection(Set(hj))
-                    if !shared.isEmpty {
-                        let detail = describeDifference(targetJamo: tj, heardJamo: hj)
-                        diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: hChar, status: .partial, note: detail))
-                    } else {
-                        diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: hChar, status: .missing, note: "聽成 \(hChar)"))
-                    }
-                }
-            } else {
-                diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: nil, status: .missing, note: "未偵測到"))
-            }
-        }
+        let diffs = buildSyllableDiffs(
+            targetChars: targetChars,
+            actualChars: heardChars,
+            mismatchPrefix: "聽成",
+            missingNote: "未偵測到"
+        )
 
         let feedback: String
         if accuracy >= 95 {

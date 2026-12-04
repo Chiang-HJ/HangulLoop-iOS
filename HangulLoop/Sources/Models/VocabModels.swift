@@ -84,6 +84,7 @@ struct WordProgress: Codable, Hashable {
     var nextReviewDate: Date
     var correctCount: Int
     var wrongCount: Int
+    var hintUsedCount: Int
     var bestSpeakingAccuracy: Int?
     var hasLearnedInStudy: Bool
     var lastPracticedAt: Date?
@@ -96,6 +97,7 @@ struct WordProgress: Codable, Hashable {
         nextReviewDate: Date = Date(),
         correctCount: Int = 0,
         wrongCount: Int = 0,
+        hintUsedCount: Int = 0,
         bestSpeakingAccuracy: Int? = nil,
         hasLearnedInStudy: Bool = false,
         lastPracticedAt: Date? = nil
@@ -107,6 +109,7 @@ struct WordProgress: Codable, Hashable {
         self.nextReviewDate = nextReviewDate
         self.correctCount = correctCount
         self.wrongCount = wrongCount
+        self.hintUsedCount = hintUsedCount
         self.bestSpeakingAccuracy = bestSpeakingAccuracy
         self.hasLearnedInStudy = hasLearnedInStudy
         self.lastPracticedAt = lastPracticedAt
@@ -121,6 +124,7 @@ struct WordProgress: Codable, Hashable {
         nextReviewDate = try c.decodeIfPresent(Date.self, forKey: .nextReviewDate) ?? Date()
         correctCount = try c.decodeIfPresent(Int.self, forKey: .correctCount) ?? 0
         wrongCount = try c.decodeIfPresent(Int.self, forKey: .wrongCount) ?? 0
+        hintUsedCount = try c.decodeIfPresent(Int.self, forKey: .hintUsedCount) ?? 0
         bestSpeakingAccuracy = try c.decodeIfPresent(Int.self, forKey: .bestSpeakingAccuracy)
         hasLearnedInStudy = try c.decodeIfPresent(Bool.self, forKey: .hasLearnedInStudy) ?? false
         lastPracticedAt = try c.decodeIfPresent(Date.self, forKey: .lastPracticedAt)
@@ -160,27 +164,55 @@ enum ReviewRating: String, CaseIterable {
 }
 
 enum ReinforcePromptMode: String, CaseIterable, Identifiable, Codable {
-    case chineseToSpeech = "看中文唸韓文"
-    case koreanToChineseInput = "看韓文考中文"
+    case chineseToSpeech = "口說韓文"
+    case koreanToChineseInput = "寫中文"
+    case chineseToKoreanInput = "寫韓文"
 
     var id: String { rawValue }
 
+    var badgeLabel: String {
+        switch self {
+        case .chineseToSpeech: return "看中文唸韓文"
+        case .koreanToChineseInput: return "看韓文寫中文"
+        case .chineseToKoreanInput: return "看中文寫韓文"
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
-        if raw == Self.koreanToChineseInput.rawValue {
+        switch raw {
+        case Self.koreanToChineseInput.rawValue, "看韓文考中文":
             self = .koreanToChineseInput
-        } else {
+        case Self.chineseToKoreanInput.rawValue, "看中文寫韓文", "輸入韓文":
+            self = .chineseToKoreanInput
+        default:
             self = .chineseToSpeech
         }
     }
 }
 
 enum ReinforcePoolMode: String, CaseIterable, Identifiable, Codable {
-    case srsDue = "記憶曲線到期優先"
-    case infiniteAll = "無限輪抽狂背"
-    case weakFirst = "錯題／未熟優先"
+    case todayLearned = "本日學習單字"
+    case allLearnedLoop = "已學習單字（無限輪迴）"
 
     var id: String { rawValue }
+
+    var shortTitle: String {
+        switch self {
+        case .todayLearned: return "本日學習單字"
+        case .allLearnedLoop: return "已學習單字"
+        }
+    }
+
+    init(from decoder: Decoder) throws {
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
+        switch raw {
+        case Self.allLearnedLoop.rawValue, "無限輪抽狂背", "錯題／未熟優先":
+            self = .allLearnedLoop
+        default:
+            self = .todayLearned
+        }
+    }
 }
 
 enum AudioBookNarrationMode: String, CaseIterable, Identifiable, Codable {
@@ -213,7 +245,8 @@ enum AudioBookSortOrder: String, CaseIterable, Identifiable, Codable {
 struct StudySettings: Codable, Equatable {
     var appTheme: AppThemeKind = .hanjiCream
     var dailyGoalTarget: Int = 15
-    var autoPlayOnStudyCardAdvance: Bool = false
+    var autoPlayOnStudyCardAdvance: Bool = true
+    var didMigrateAutoPlayDefaultV2: Bool = true
     var studyBatchSize: Int = 5
     var ttsRate: Float = 0.48
     var preferredVoiceIdentifier: String = ""
@@ -227,7 +260,7 @@ struct StudySettings: Codable, Equatable {
     var showExample: Bool = true
     var allowOnlineSpeechFallback: Bool = false
     var reinforcePromptMode: ReinforcePromptMode = .chineseToSpeech
-    var reinforcePoolMode: ReinforcePoolMode = .srsDue
+    var reinforcePoolMode: ReinforcePoolMode = .todayLearned
     var selectedLevel: String = "入門精選"
     var selectedCategory: String = "全部"
     var quietSelfCheckMode: Bool = false
@@ -252,7 +285,10 @@ struct StudySettings: Codable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         appTheme = try c.decodeIfPresent(AppThemeKind.self, forKey: .appTheme) ?? .hanjiCream
         dailyGoalTarget = try c.decodeIfPresent(Int.self, forKey: .dailyGoalTarget) ?? 15
-        autoPlayOnStudyCardAdvance = try c.decodeIfPresent(Bool.self, forKey: .autoPlayOnStudyCardAdvance) ?? false
+        let decodedAutoPlay = try c.decodeIfPresent(Bool.self, forKey: .autoPlayOnStudyCardAdvance) ?? true
+        let migratedAutoPlay = try c.decodeIfPresent(Bool.self, forKey: .didMigrateAutoPlayDefaultV2) ?? false
+        autoPlayOnStudyCardAdvance = migratedAutoPlay ? decodedAutoPlay : true
+        didMigrateAutoPlayDefaultV2 = true
         studyBatchSize = try c.decodeIfPresent(Int.self, forKey: .studyBatchSize) ?? 5
         ttsRate = try c.decodeIfPresent(Float.self, forKey: .ttsRate) ?? 0.48
         preferredVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredVoiceIdentifier) ?? ""
@@ -266,7 +302,7 @@ struct StudySettings: Codable, Equatable {
         showExample = try c.decodeIfPresent(Bool.self, forKey: .showExample) ?? true
         allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
         reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .chineseToSpeech
-        reinforcePoolMode = try c.decodeIfPresent(ReinforcePoolMode.self, forKey: .reinforcePoolMode) ?? .srsDue
+        reinforcePoolMode = try c.decodeIfPresent(ReinforcePoolMode.self, forKey: .reinforcePoolMode) ?? .todayLearned
         selectedLevel = try c.decodeIfPresent(String.self, forKey: .selectedLevel) ?? "入門精選"
         selectedCategory = try c.decodeIfPresent(String.self, forKey: .selectedCategory) ?? "全部"
         quietSelfCheckMode = try c.decodeIfPresent(Bool.self, forKey: .quietSelfCheckMode) ?? false
