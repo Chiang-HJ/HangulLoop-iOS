@@ -269,13 +269,13 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         "눈": "ha_bat_nun",
         "옷": "ha_bat_ot",
         "물": "ha_bat_mul",
-        "밤": "ha_bat_bam",
+        "몸": "ha_bat_mom",
         "밥": "ha_bat_bap",
         "방": "ha_bat_bang",
         // 3 Sound Change Rules
-        "일어나다": "ha_rule_il",
+        "얼음": "ha_rule_eoreum",
         "감사합니다": "ha_rule_gam",
-        "좋다": "ha_rule_jo"
+        "좋아요": "ha_rule_joayo"
     ]
 
     nonisolated static func bundledHangulAudioURL(for text: String) -> URL? {

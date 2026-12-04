@@ -381,7 +381,7 @@ enum HangulAlphabetData {
         BatchimRule(consonants: "ㄴ", representative: "[n]", soundTip: "舌尖輕抵上齒齦，帶出鼻音。", example: "눈 (nun)", exampleMeaning: "眼睛／雪"),
         BatchimRule(consonants: "ㄷ, ㅌ, ㅅ, ㅆ, ㅈ, ㅊ, ㅎ", representative: "[t]", soundTip: "這 7 個子音在字尾不連音時，全都只收成舌尖抵齒齦的 [t]。", example: "옷 (ot)", exampleMeaning: "衣服"),
         BatchimRule(consonants: "ㄹ", representative: "[l]", soundTip: "舌尖捲貼上顎，發像英文 ball 結尾的 [l]。", example: "물 (mul)", exampleMeaning: "水"),
-        BatchimRule(consonants: "ㅁ", representative: "[m]", soundTip: "雙唇自然閉合，鼻音收尾。", example: "밤 (bam)", exampleMeaning: "夜晚／栗子"),
+        BatchimRule(consonants: "ㅁ", representative: "[m]", soundTip: "雙唇自然閉合，鼻音收尾。", example: "몸 (mom)", exampleMeaning: "身體"),
         BatchimRule(consonants: "ㅂ, ㅍ", representative: "[p]", soundTip: "雙唇緊閉擋住氣流不張開。", example: "밥 (bap)", exampleMeaning: "飯"),
         BatchimRule(consonants: "ㅇ", representative: "[ng]", soundTip: "與字首不發音不同！字尾 ㅇ 是厚實的後鼻音 [ng]。", example: "방 (bang)", exampleMeaning: "房間")
     ]
@@ -390,9 +390,9 @@ enum HangulAlphabetData {
         SoundChangeRule(
             title: "1. 連音規則（最常見！）",
             ruleSummary: "前一個字的收音（除了 ㅇ），如果後面緊接著無聲的 ㅇ 開頭，收音會直接「跳到後面當子音」唸出來。",
-            exampleWritten: "일어나다",
-            exampleSpoken: "이러나다",
-            exampleMeaning: "起床（ㄹ 連到 어 變成 러）"
+            exampleWritten: "얼음",
+            exampleSpoken: "어름",
+            exampleMeaning: "冰（ㄹ 連到 음 變成 름）"
         ),
         SoundChangeRule(
             title: "2. 鼻音化（ㅂ + ㄴ → ㅁ）",
@@ -404,9 +404,9 @@ enum HangulAlphabetData {
         SoundChangeRule(
             title: "3. ㅎ 弱化／激音化",
             ruleSummary: "收音 ㅎ 遇見母音常常輕到幾乎聽不見（좋아요 → 조아요）；若遇見 ㄱ/ㄷ/ㅈ，則會合體成強送氣音 ㅋ/ㅌ/ㅊ！",
-            exampleWritten: "좋다",
-            exampleSpoken: "조타",
-            exampleMeaning: "好（ㅎ + ㄷ 合成 ㅌ）"
+            exampleWritten: "좋아요",
+            exampleSpoken: "조아요",
+            exampleMeaning: "好（收音 ㅎ 遇母音 아 弱化不發音；遇 ㄱ/ㄷ/ㅈ 則合成 ㅋ/ㅌ/ㅊ）"
         )
     ]
 }

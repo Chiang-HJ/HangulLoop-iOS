@@ -213,7 +213,7 @@ struct SettingsView: View {
                 } header: {
                     Text("進度統計與 Sideloadly 重裝防遺失備份")
                 } footer: {
-                    Text("只要用 Sideloadly 以相同 Bundle ID 覆蓋安裝，進度會自動保留；若過期刪除 App 重裝，可用上方 JSON 備份還原。\n分級詞庫參考資料：韓國國立國語院《韓國語基礎詞典》(CC BY-SA 2.0 KR)。")
+                    Text("只要用 Sideloadly 以相同 Bundle ID 覆蓋安裝，進度會自動保留；若過期刪除 App 重裝，可用上方 JSON 備份還原。\n分級詞庫參考資料：韓國國立國語院《韓國語基礎詞典》(CC BY-SA 2.0 KR)。\n40 音真人發音來源：世宗學堂財團《세종한국어 입문》（공공누리 4유형）。")
                 }
             }
             .navigationTitle("設定與備份")
