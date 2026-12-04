@@ -2,6 +2,8 @@ import Foundation
 
 @MainActor
 final class LearningStore: ObservableObject {
+    static let levelOrder = ["全部", "入門精選", "初級", "中級", "高級", "自訂單字"]
+
     @Published var selectedTab: Int = 0
 
     @Published var settings: StudySettings {
@@ -10,6 +12,8 @@ final class LearningStore: ObservableObject {
         }
     }
 
+    @Published private(set) var topikWords: [VocabWord] = []
+    @Published private(set) var isVocabularyLoaded: Bool = false
     @Published private(set) var customWords: [VocabWord] = []
     @Published private(set) var progressMap: [String: WordProgress] = [:]
 
@@ -35,10 +39,49 @@ final class LearningStore: ObservableObject {
         self.progressMap = data.progressByWordID
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()
+        loadTOPIKDatabaseInBackground()
+    }
+
+    private func loadTOPIKDatabaseInBackground() {
+        Task.detached(priority: .userInitiated) {
+            let loaded = StarterVocabulary.loadBundledTOPIKWords()
+            await MainActor.run { [weak self] in
+                guard let self = self else { return }
+                self.topikWords = loaded
+                self.isVocabularyLoaded = true
+                if self.studyBatch.isEmpty || (self.settings.selectedLevel != "入門精選" && self.settings.selectedLevel != "自訂單字") {
+                    self.loadNextStudyBatch(prioritizeUnlearned: true)
+                }
+                if !self.isPracticingFocusedBatch && (self.reinforceQueue.isEmpty || (self.settings.selectedLevel != "入門精選" && self.settings.selectedLevel != "自訂單字")) {
+                    self.rebuildReinforceQueue()
+                }
+            }
+        }
     }
 
     var allWords: [VocabWord] {
-        StarterVocabulary.builtInWords + customWords
+        StarterVocabulary.builtInWords + topikWords + customWords
+    }
+
+    var levels: [String] {
+        LearningStore.levelOrder
+    }
+
+    func countForLevel(_ level: String) -> Int {
+        if level == "全部" { return allWords.count }
+        return allWords.filter { $0.level == level }.count
+    }
+
+    var categoriesForSelectedLevel: [String] {
+        let base = wordsMatchingLevel(settings.selectedLevel)
+        var seen = Set<String>()
+        var ordered: [String] = ["全部"]
+        for word in base {
+            if seen.insert(word.category).inserted {
+                ordered.append(word.category)
+            }
+        }
+        return ordered
     }
 
     var categories: [String] {
@@ -52,11 +95,19 @@ final class LearningStore: ObservableObject {
         return ordered
     }
 
-    var filteredWords: [VocabWord] {
-        if settings.selectedCategory == "全部" {
+    func wordsMatchingLevel(_ level: String) -> [VocabWord] {
+        if level == "全部" {
             return allWords
         }
-        return allWords.filter { $0.category == settings.selectedCategory }
+        return allWords.filter { $0.level == level }
+    }
+
+    var filteredWords: [VocabWord] {
+        let levelBase = wordsMatchingLevel(settings.selectedLevel)
+        if settings.selectedCategory == "全部" {
+            return levelBase
+        }
+        return levelBase.filter { $0.category == settings.selectedCategory }
     }
 
     var dueCount: Int {
@@ -94,10 +145,15 @@ final class LearningStore: ObservableObject {
 
         let size = max(1, settings.studyBatchSize)
         if prioritizeUnlearned {
-            let unlearned = pool.filter { !progress(for: $0).hasLearnedInStudy }
-            if !unlearned.isEmpty {
-                // Keep starter vocabulary in logical order for first-time learners.
-                studyBatch = Array(unlearned.prefix(size))
+            var picked: [VocabWord] = []
+            for word in pool {
+                if !progress(for: word).hasLearnedInStudy {
+                    picked.append(word)
+                    if picked.count >= size { break }
+                }
+            }
+            if !picked.isEmpty {
+                studyBatch = picked
             } else {
                 studyBatch = Array(pool.shuffled().prefix(size))
             }
@@ -167,17 +223,24 @@ final class LearningStore: ObservableObject {
             return
         }
 
+        // Cap active queue slice for instant shuffling across 8,700+ words while prioritizing due/learned items
+        let cappedPool = pool.count > 600 ? Array(pool.prefix(600)) : pool
+
         switch settings.reinforcePoolMode {
         case .srsDue:
-            let learnedOrDue = pool.filter { progress(for: $0).isDue }.shuffled()
-            let others = pool.filter { !progress(for: $0).isDue }.shuffled()
-            reinforceQueue = learnedOrDue + others
+            let duePool = pool.filter { progress(for: $0).hasLearnedInStudy && progress(for: $0).isDue }
+            if !duePool.isEmpty {
+                let extra = cappedPool.filter { !progress(for: $0).hasLearnedInStudy }.shuffled()
+                reinforceQueue = duePool.shuffled() + extra
+            } else {
+                reinforceQueue = cappedPool.shuffled()
+            }
             reinforceScopeLabel = "記憶曲線複習"
         case .infiniteAll:
             reinforceQueue = pool.shuffled()
             reinforceScopeLabel = "無限輪抽模式"
         case .weakFirst:
-            reinforceQueue = pool.sorted { lhs, rhs in
+            reinforceQueue = cappedPool.sorted { lhs, rhs in
                 let pl = progress(for: lhs)
                 let pr = progress(for: rhs)
                 let scoreL = (pl.wrongCount * 3) - pl.repetitions
@@ -196,7 +259,6 @@ final class LearningStore: ObservableObject {
         case .chineseToSpeech:
             return false
         case .stepped:
-            // 前 2 次複習看韓文唸出聲，熟練後（repetitions >= 2）自動改為看中文回想
             return progress(for: word).repetitions < 2
         }
     }
@@ -311,6 +373,7 @@ final class LearningStore: ObservableObject {
         pronunciationNote: String,
         exampleKorean: String,
         exampleMeaning: String,
+        level: String,
         category: String
     ) {
         let trimmedKo = korean.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -318,13 +381,16 @@ final class LearningStore: ObservableObject {
         guard !trimmedKo.isEmpty, !trimmedMeaning.isEmpty else { return }
 
         let cat = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lvl = level.trimmingCharacters(in: .whitespacesAndNewlines)
         let word = VocabWord(
             korean: trimmedKo,
             romanization: romanization.trimmingCharacters(in: .whitespacesAndNewlines),
             pronunciationNote: pronunciationNote.trimmingCharacters(in: .whitespacesAndNewlines),
             meaning: trimmedMeaning,
+            definition: "",
             exampleKorean: exampleKorean.trimmingCharacters(in: .whitespacesAndNewlines),
             exampleMeaning: exampleMeaning.trimmingCharacters(in: .whitespacesAndNewlines),
+            level: lvl.isEmpty ? "自訂單字" : lvl,
             category: cat.isEmpty ? "自訂單字" : cat,
             isCustom: true
         )
@@ -368,6 +434,7 @@ final class LearningStore: ObservableObject {
                 korean: parts[0],
                 romanization: parts.count >= 3 ? parts[2] : "",
                 meaning: parts[1],
+                level: "自訂單字",
                 category: (parts.count >= 4 && !parts[3].isEmpty) ? parts[3] : "匯入單字",
                 isCustom: true
             )

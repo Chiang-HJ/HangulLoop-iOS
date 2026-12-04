@@ -21,8 +21,17 @@ struct WordStudyView: View {
                     bottomControls
                 } else {
                     Spacer()
-                    Text("目前分類沒有單字可學習")
-                        .foregroundColor(.secondary)
+                    VStack(spacing: 10) {
+                        Text(store.isVocabularyLoaded ? "目前篩選條件沒有可學習單字" : "正在載入完整分級單字庫…")
+                            .foregroundColor(.secondary)
+                        if store.isVocabularyLoaded {
+                            Button("切回全部主題") {
+                                store.settings.selectedCategory = "全部"
+                                store.loadNextStudyBatch(prioritizeUnlearned: true)
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
                     Spacer()
                 }
             }
@@ -38,9 +47,35 @@ struct WordStudyView: View {
 
     private var topHeader: some View {
         VStack(spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Menu {
-                    ForEach(store.categories, id: \.self) { cat in
+                    ForEach(store.levels, id: \.self) { lvl in
+                        Button {
+                            store.settings.selectedLevel = lvl
+                            store.settings.selectedCategory = "全部"
+                            store.loadNextStudyBatch(prioritizeUnlearned: true)
+                            store.rebuildReinforceQueue()
+                        } label: {
+                            let labelText = "\(lvl) (\(store.countForLevel(lvl)))"
+                            if store.settings.selectedLevel == lvl {
+                                Label(labelText, systemImage: "checkmark")
+                            } else {
+                                Text(labelText)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(store.settings.selectedLevel, systemImage: "graduationcap")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.accentColor.opacity(0.14))
+                        .foregroundColor(.accentColor)
+                        .cornerRadius(8)
+                }
+
+                Menu {
+                    ForEach(store.categoriesForSelectedLevel, id: \.self) { cat in
                         Button {
                             store.settings.selectedCategory = cat
                             store.loadNextStudyBatch(prioritizeUnlearned: true)
@@ -63,14 +98,6 @@ struct WordStudyView: View {
 
                 Spacer()
 
-                if !store.studyBatch.isEmpty && !store.isStudyBatchCompleted {
-                    Text("本組進度 \(store.studyBatchIndex + 1) / \(store.studyBatch.count)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundColor(.accentColor)
-                }
-
-                Spacer()
-
                 Button {
                     store.loadNextStudyBatch(prioritizeUnlearned: true)
                 } label: {
@@ -81,11 +108,19 @@ struct WordStudyView: View {
             }
 
             if !store.studyBatch.isEmpty {
-                ProgressView(
-                    value: Double(store.isStudyBatchCompleted ? store.studyBatch.count : store.studyBatchIndex + 1),
-                    total: Double(store.studyBatch.count)
-                )
-                .tint(.accentColor)
+                HStack {
+                    ProgressView(
+                        value: Double(store.isStudyBatchCompleted ? store.studyBatch.count : store.studyBatchIndex + 1),
+                        total: Double(store.studyBatch.count)
+                    )
+                    .tint(.accentColor)
+
+                    if !store.isStudyBatchCompleted {
+                        Text("\(store.studyBatchIndex + 1)/\(store.studyBatch.count)")
+                            .font(.caption.monospaced().weight(.semibold))
+                            .foregroundColor(.accentColor)
+                    }
+                }
             }
         }
         .padding(.horizontal)
@@ -94,7 +129,7 @@ struct WordStudyView: View {
 
     private func studyCard(for word: VocabWord) -> some View {
         VStack(spacing: 0) {
-            // 上半部：韓文文字區（點擊播放語音並顯示羅馬拼音，與翻面區明確分離防止誤觸）
+            // 上半部：韓文文字區（點擊播放語音並顯示羅馬拼音）
             Button {
                 speech.speak(word.korean, rate: store.settings.ttsRate)
                 withAnimation(.easeInOut(duration: 0.15)) {
@@ -102,24 +137,31 @@ struct WordStudyView: View {
                 }
             } label: {
                 VStack(spacing: 10) {
-                    HStack {
-                        Text(word.category)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 8)
+                    HStack(spacing: 6) {
+                        Text(word.level)
+                            .font(.caption2.weight(.bold))
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.14))
+                            .background(Color.accentColor.opacity(0.15))
                             .foregroundColor(.accentColor)
-                            .cornerRadius(6)
+                            .cornerRadius(5)
+                        Text(word.category)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color(.tertiarySystemBackground))
+                            .foregroundColor(.secondary)
+                            .cornerRadius(5)
                         Spacer()
                         Label("點字聽音＋拼音", systemImage: "speaker.wave.2.fill")
                             .font(.caption2.weight(.medium))
                             .foregroundColor(.accentColor)
                     }
 
-                    Spacer(minLength: 12)
+                    Spacer(minLength: 10)
 
                     Text(word.korean)
-                        .font(.system(size: 48, weight: .bold))
+                        .font(.system(size: 44, weight: .bold))
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.center)
 
@@ -134,6 +176,7 @@ struct WordStudyView: View {
                                 Text(word.pronunciationNote)
                                     .font(.caption)
                                     .foregroundColor(.orange)
+                                    .multilineTextAlignment(.center)
                             }
                         }
                         .transition(.opacity)
@@ -146,7 +189,7 @@ struct WordStudyView: View {
                     Spacer(minLength: 8)
                 }
                 .padding(18)
-                .frame(maxWidth: .infinity, minHeight: 195)
+                .frame(maxWidth: .infinity, minHeight: 190)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -154,13 +197,20 @@ struct WordStudyView: View {
             Divider()
                 .padding(.horizontal, 14)
 
-            // 下半部：文字以外的卡片區域（點擊翻面顯示中文意思）
+            // 下半部：文字以外的卡片區域（點擊翻面顯示中文意思、釋義與例句）
             VStack(spacing: 12) {
                 if isFlipped {
                     Text(word.meaning)
-                        .font(.title.weight(.bold))
+                        .font(.title2.weight(.bold))
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.center)
+
+                    if !word.definition.isEmpty {
+                        Text("釋義：\(word.definition)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
 
                     if store.settings.showExample && !word.exampleKorean.isEmpty {
                         VStack(spacing: 6) {
@@ -199,7 +249,7 @@ struct WordStudyView: View {
                 }
             }
             .padding(18)
-            .frame(maxWidth: .infinity, minHeight: 170)
+            .frame(maxWidth: .infinity, minHeight: 180)
             .contentShape(Rectangle())
             .onTapGesture {
                 withAnimation(.easeInOut(duration: 0.18)) {
@@ -257,12 +307,19 @@ struct WordStudyView: View {
                 VStack(spacing: 8) {
                     ForEach(store.studyBatch) { item in
                         HStack {
-                            Text(item.korean)
-                                .font(.headline)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.korean)
+                                    .font(.headline)
+                                Text("[\(item.romanization)]")
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(.secondary)
+                            }
                             Spacer()
                             Text(item.meaning)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.trailing)
                             Button {
                                 speech.speak(item.korean, rate: store.settings.ttsRate)
                             } label: {

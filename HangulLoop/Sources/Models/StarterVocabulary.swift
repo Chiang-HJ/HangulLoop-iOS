@@ -33,11 +33,22 @@ enum StarterVocabulary {
             romanization: rom,
             pronunciationNote: note,
             meaning: meaning,
+            definition: "",
             exampleKorean: exKo,
             exampleMeaning: exZh,
+            level: "入門精選",
             category: category,
             isCustom: false
         )
+    }
+
+    static func loadBundledTOPIKWords() -> [VocabWord] {
+        guard let url = Bundle.main.url(forResource: "topik_vocabulary", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([VocabWord].self, from: data) else {
+            return []
+        }
+        return decoded
     }
 
     static let builtInWords: [VocabWord] = [

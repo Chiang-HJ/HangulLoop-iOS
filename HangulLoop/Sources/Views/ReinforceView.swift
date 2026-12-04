@@ -30,13 +30,16 @@ struct ReinforceView: View {
                 } else {
                     Spacer()
                     VStack(spacing: 10) {
-                        Text("目前題庫為空")
+                        Text(store.isVocabularyLoaded ? "目前篩選詞庫為空" : "正在載入分級詞庫…")
                             .font(.headline)
-                        Button("載入全部詞庫") {
-                            store.settings.selectedCategory = "全部"
-                            store.rebuildReinforceQueue()
+                        if store.isVocabularyLoaded {
+                            Button("載入全部詞庫") {
+                                store.settings.selectedLevel = "全部"
+                                store.settings.selectedCategory = "全部"
+                                store.rebuildReinforceQueue()
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
-                        .buttonStyle(.borderedProminent)
                     }
                     Spacer()
                 }
@@ -64,6 +67,32 @@ struct ReinforceView: View {
         VStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    Menu {
+                        ForEach(store.levels, id: \.self) { lvl in
+                            Button {
+                                store.settings.selectedLevel = lvl
+                                store.settings.selectedCategory = "全部"
+                                store.loadNextStudyBatch(prioritizeUnlearned: true)
+                                store.rebuildReinforceQueue()
+                            } label: {
+                                let labelText = "\(lvl) (\(store.countForLevel(lvl)))"
+                                if store.settings.selectedLevel == lvl {
+                                    Label(labelText, systemImage: "checkmark")
+                                } else {
+                                    Text(labelText)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(store.settings.selectedLevel, systemImage: "graduationcap")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor.opacity(0.14))
+                            .foregroundColor(.accentColor)
+                            .cornerRadius(8)
+                    }
+
                     Menu {
                         ForEach(ReinforcePoolMode.allCases) { poolMode in
                             Button {
@@ -148,14 +177,18 @@ struct ReinforceView: View {
         let revealFullAnswer = quietRevealedAnswer || hasMatchedResult || hintLevel >= 2
 
         return VStack(spacing: 12) {
-            HStack {
-                Text(showKorean ? "看韓文，唸出韓文" : "看中文，回想並唸出韓文")
+            HStack(spacing: 6) {
+                Text(showKorean ? "看韓文唸出" : "看中文唸韓文")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(Color.accentColor.opacity(0.14))
                     .foregroundColor(.accentColor)
                     .cornerRadius(6)
+
+                Text("\(word.level) · \(word.category)")
+                    .font(.caption2.weight(.medium))
+                    .foregroundColor(.secondary)
 
                 Spacer()
 
@@ -174,17 +207,23 @@ struct ReinforceView: View {
 
             if showKorean {
                 Text(word.korean)
-                    .font(.system(size: 46, weight: .bold))
+                    .font(.system(size: 44, weight: .bold))
                     .multilineTextAlignment(.center)
 
                 if revealFullAnswer {
                     Text(word.meaning)
                         .font(.title3.weight(.semibold))
                         .foregroundColor(.secondary)
+                    if !word.definition.isEmpty {
+                        Text(word.definition)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
             } else {
                 Text(word.meaning)
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.system(size: 32, weight: .bold))
                     .multilineTextAlignment(.center)
 
                 if hintLevel == 1 && !revealFullAnswer {
@@ -196,7 +235,7 @@ struct ReinforceView: View {
 
                 if revealFullAnswer {
                     Text(word.korean)
-                        .font(.system(size: 38, weight: .bold))
+                        .font(.system(size: 36, weight: .bold))
                         .foregroundColor(.accentColor)
                 }
             }
@@ -211,6 +250,7 @@ struct ReinforceView: View {
                     Text(word.pronunciationNote)
                         .font(.caption)
                         .foregroundColor(.orange)
+                        .multilineTextAlignment(.center)
                 }
             }
 
@@ -304,7 +344,6 @@ struct ReinforceView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(suggested == .again ? .orange : .accentColor)
 
-                    // 防誤殺手動保險按鈕
                     HStack(spacing: 10) {
                         Button {
                             speech.lastResult = nil
@@ -411,7 +450,7 @@ struct ReinforceView: View {
                 Button {
                     store.rebuildReinforceQueue()
                 } label: {
-                    Label("繼續刷全庫記憶曲線", systemImage: "arrow.triangle.2.circlepath")
+                    Label("繼續刷本級別記憶曲線", systemImage: "arrow.triangle.2.circlepath")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)

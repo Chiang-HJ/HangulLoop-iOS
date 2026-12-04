@@ -6,8 +6,10 @@ struct VocabWord: Identifiable, Codable, Hashable {
     var romanization: String
     var pronunciationNote: String
     var meaning: String
+    var definition: String
     var exampleKorean: String
     var exampleMeaning: String
+    var level: String
     var category: String
     var isCustom: Bool
 
@@ -17,8 +19,10 @@ struct VocabWord: Identifiable, Codable, Hashable {
         romanization: String,
         pronunciationNote: String = "",
         meaning: String,
+        definition: String = "",
         exampleKorean: String = "",
         exampleMeaning: String = "",
+        level: String = "入門精選",
         category: String = "自訂單字",
         isCustom: Bool = false
     ) {
@@ -27,8 +31,10 @@ struct VocabWord: Identifiable, Codable, Hashable {
         self.romanization = romanization
         self.pronunciationNote = pronunciationNote
         self.meaning = meaning
+        self.definition = definition
         self.exampleKorean = exampleKorean
         self.exampleMeaning = exampleMeaning
+        self.level = level
         self.category = category
         self.isCustom = isCustom
     }
@@ -40,8 +46,10 @@ struct VocabWord: Identifiable, Codable, Hashable {
         romanization = try c.decodeIfPresent(String.self, forKey: .romanization) ?? ""
         pronunciationNote = try c.decodeIfPresent(String.self, forKey: .pronunciationNote) ?? ""
         meaning = try c.decode(String.self, forKey: .meaning)
+        definition = try c.decodeIfPresent(String.self, forKey: .definition) ?? ""
         exampleKorean = try c.decodeIfPresent(String.self, forKey: .exampleKorean) ?? ""
         exampleMeaning = try c.decodeIfPresent(String.self, forKey: .exampleMeaning) ?? ""
+        level = try c.decodeIfPresent(String.self, forKey: .level) ?? "自訂單字"
         category = try c.decodeIfPresent(String.self, forKey: .category) ?? "自訂單字"
         isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
     }
@@ -154,6 +162,7 @@ struct StudySettings: Codable, Equatable {
     var allowOnlineSpeechFallback: Bool = false
     var reinforcePromptMode: ReinforcePromptMode = .stepped
     var reinforcePoolMode: ReinforcePoolMode = .srsDue
+    var selectedLevel: String = "入門精選"
     var selectedCategory: String = "全部"
     var quietSelfCheckMode: Bool = false
 
@@ -168,6 +177,7 @@ struct StudySettings: Codable, Equatable {
         allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
         reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .stepped
         reinforcePoolMode = try c.decodeIfPresent(ReinforcePoolMode.self, forKey: .reinforcePoolMode) ?? .srsDue
+        selectedLevel = try c.decodeIfPresent(String.self, forKey: .selectedLevel) ?? "入門精選"
         selectedCategory = try c.decodeIfPresent(String.self, forKey: .selectedCategory) ?? "全部"
         quietSelfCheckMode = try c.decodeIfPresent(Bool.self, forKey: .quietSelfCheckMode) ?? false
     }

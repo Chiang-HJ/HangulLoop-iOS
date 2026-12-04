@@ -106,6 +106,13 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     HStack {
+                        Text("分級數量")
+                        Spacer()
+                        Text("入門 \(store.countForLevel("入門精選")) · 初 \(store.countForLevel("初級")) · 中 \(store.countForLevel("中級")) · 高 \(store.countForLevel("高級"))")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    HStack {
                         Text("已學習單字")
                         Spacer()
                         Text("\(store.learnedCount) 個")
@@ -146,7 +153,7 @@ struct SettingsView: View {
                 } header: {
                     Text("進度統計與 Sideloadly 重裝防遺失備份")
                 } footer: {
-                    Text("只要用 Sideloadly 以相同 Bundle ID 覆蓋安裝，進度會自動保留；若過期刪除 App 重裝，可用上方 JSON 備份還原。")
+                    Text("只要用 Sideloadly 以相同 Bundle ID 覆蓋安裝，進度會自動保留；若過期刪除 App 重裝，可用上方 JSON 備份還原。\n分級詞庫參考資料：韓國國立國語院《韓國語基礎詞典》(CC BY-SA 2.0 KR)。")
                 }
             }
             .navigationTitle("設定與備份")

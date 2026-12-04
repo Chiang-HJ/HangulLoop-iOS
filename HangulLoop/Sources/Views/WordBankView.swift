@@ -5,26 +5,48 @@ struct WordBankView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
 
+    @State private var selectedLevel = "全部"
     @State private var selectedCategory = "全部"
     @State private var searchText = ""
+    @State private var displayLimit = 200
+    @State private var inspectedWord: VocabWord?
+
     @State private var showAddWordSheet = false
     @State private var showBatchImportSheet = false
     @State private var alertTitle = ""
     @State private var alertMessage = ""
     @State private var showAlert = false
 
-    private var displayedWords: [VocabWord] {
-        let base = selectedCategory == "全部"
-            ? store.allWords
-            : store.allWords.filter { $0.category == selectedCategory }
+    private var availableCategories: [String] {
+        let levelPool = store.wordsMatchingLevel(selectedLevel)
+        var seen = Set<String>()
+        var ordered = ["全部"]
+        for w in levelPool {
+            if seen.insert(w.category).inserted {
+                ordered.append(w.category)
+            }
+        }
+        return ordered
+    }
+
+    private var matchingWords: [VocabWord] {
+        let levelPool = store.wordsMatchingLevel(selectedLevel)
+        let catPool = selectedCategory == "全部"
+            ? levelPool
+            : levelPool.filter { $0.category == selectedCategory }
 
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return base }
-        return base.filter {
+        guard !q.isEmpty else { return catPool }
+        return catPool.filter {
             $0.korean.lowercased().contains(q) ||
             $0.meaning.lowercased().contains(q) ||
-            $0.romanization.lowercased().contains(q)
+            $0.romanization.lowercased().contains(q) ||
+            $0.definition.lowercased().contains(q)
         }
+    }
+
+    private var displayedWords: [VocabWord] {
+        Array(matchingWords.prefix(displayLimit))
     }
 
     var body: some View {
@@ -32,28 +54,72 @@ struct WordBankView: View {
             VStack(spacing: 0) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        ForEach(store.categories, id: \.self) { cat in
+                        ForEach(store.levels, id: \.self) { lvl in
                             Button {
-                                selectedCategory = cat
+                                selectedLevel = lvl
+                                selectedCategory = "全部"
+                                displayLimit = 200
                             } label: {
-                                Text(cat)
+                                Text("\(lvl) \(store.countForLevel(lvl))")
                                     .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 12)
+                                    .padding(.horizontal, 11)
                                     .padding(.vertical, 6)
-                                    .background(selectedCategory == cat ? Color.accentColor : Color(.secondarySystemBackground))
-                                    .foregroundColor(selectedCategory == cat ? .white : .primary)
+                                    .background(selectedLevel == lvl ? Color.accentColor : Color(.secondarySystemBackground))
+                                    .foregroundColor(selectedLevel == lvl ? .white : .primary)
                                     .cornerRadius(16)
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal)
-                    .padding(.vertical, 8)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
                 }
+
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(availableCategories, id: \.self) { cat in
+                            Button {
+                                selectedCategory = cat
+                                displayLimit = 200
+                            } label: {
+                                if selectedCategory == cat {
+                                    Label(cat, systemImage: "checkmark")
+                                } else {
+                                    Text(cat)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label("主題：\(selectedCategory)", systemImage: "line.3.horizontal.decrease.circle")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color(.secondarySystemBackground))
+                            .cornerRadius(8)
+                    }
+
+                    Spacer()
+
+                    if !store.isVocabularyLoaded {
+                        ProgressView()
+                            .scaleEffect(0.75)
+                    }
+
+                    Text("符合 \(matchingWords.count) 筆")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 6)
 
                 List {
                     ForEach(displayedWords) { word in
                         wordRow(for: word)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                inspectedWord = word
+                            }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 if word.isCustom {
                                     Button(role: .destructive) {
@@ -64,11 +130,26 @@ struct WordBankView: View {
                                 }
                             }
                     }
+
+                    if matchingWords.count > displayedWords.count {
+                        Button {
+                            displayLimit += 200
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Text("載入更多（還有 \(matchingWords.count - displayedWords.count) 筆）")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.accentColor)
+                                Spacer()
+                            }
+                            .padding(.vertical, 8)
+                        }
+                    }
                 }
                 .listStyle(.plain)
-                .searchable(text: $searchText, prompt: "搜尋韓文、中文或羅馬拼音")
+                .searchable(text: $searchText, prompt: "搜尋韓文、中文、釋義或羅馬拼音")
             }
-            .navigationTitle("單字庫 (\(displayedWords.count))")
+            .navigationTitle("單字庫 (\(store.allWords.count))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -105,6 +186,11 @@ struct WordBankView: View {
                     }
                 }
             }
+            .sheet(item: $inspectedWord) { word in
+                WordDetailSheet(word: word)
+                    .environmentObject(store)
+                    .environmentObject(speech)
+            }
             .sheet(isPresented: $showAddWordSheet) {
                 AddWordSheet()
                     .environmentObject(store)
@@ -133,6 +219,7 @@ struct WordBankView: View {
                         Text("[\(word.romanization)]")
                             .font(.caption.monospaced())
                             .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
                     if word.isCustom {
                         Text("自訂")
@@ -148,14 +235,17 @@ struct WordBankView: View {
                 Text(word.meaning)
                     .font(.subheadline)
                     .foregroundColor(.primary)
+                    .lineLimit(2)
 
-                HStack(spacing: 8) {
-                    Text(word.category)
+                HStack(spacing: 6) {
+                    Text(word.level)
                         .foregroundColor(.accentColor)
+                    Text("·")
+                    Text(word.category)
                     Text("·")
                     Text(prog.masteryLabel)
                     if let acc = prog.bestSpeakingAccuracy {
-                        Text("· 最佳發音 \(acc)%")
+                        Text("· 發音 \(acc)%")
                             .foregroundColor(.green)
                     }
                 }
@@ -180,6 +270,110 @@ struct WordBankView: View {
     }
 }
 
+private struct WordDetailSheet: View {
+    let word: VocabWord
+    @EnvironmentObject private var store: LearningStore
+    @EnvironmentObject private var speech: OfflineSpeechService
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Text(word.level)
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.accentColor.opacity(0.15))
+                            .foregroundColor(.accentColor)
+                            .cornerRadius(6)
+                        Text(word.category)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Button {
+                            speech.speak(word.korean, rate: store.settings.ttsRate)
+                        } label: {
+                            Label("朗讀單字", systemImage: "speaker.wave.2.fill")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(word.korean)
+                            .font(.system(size: 38, weight: .bold))
+                        if !word.romanization.isEmpty {
+                            Text("[\(word.romanization)]")
+                                .font(.title3.monospaced())
+                                .foregroundColor(.accentColor)
+                        }
+                        if !word.pronunciationNote.isEmpty {
+                            Text(word.pronunciationNote)
+                                .font(.subheadline)
+                                .foregroundColor(.orange)
+                        }
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("中文意思")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.secondary)
+                        Text(word.meaning)
+                            .font(.title3.weight(.bold))
+                        if !word.definition.isEmpty {
+                            Text(word.definition)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    if !word.exampleKorean.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("例句")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(.secondary)
+                            Text(word.exampleKorean)
+                                .font(.body.weight(.medium))
+                            if !word.exampleMeaning.isEmpty {
+                                Text(word.exampleMeaning)
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                            Button {
+                                speech.speak(word.exampleKorean, rate: store.settings.ttsRate)
+                            } label: {
+                                Label("朗讀例句", systemImage: "speaker.wave.2")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemBackground))
+                        .cornerRadius(12)
+                    }
+
+                    SpeechCheckPanel(targetText: word.korean, showStandardButton: false) { result in
+                        store.recordSpeakingAccuracy(for: word, accuracy: result.accuracyPercent)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("單字詳情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("關閉") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 private struct AddWordSheet: View {
     @EnvironmentObject private var store: LearningStore
     @Environment(\.dismiss) private var dismiss
@@ -190,7 +384,10 @@ private struct AddWordSheet: View {
     @State private var pronunciationNote = ""
     @State private var exampleKorean = ""
     @State private var exampleMeaning = ""
+    @State private var level = "自訂單字"
     @State private var category = "自訂單字"
+
+    private let levelChoices = ["入門精選", "初級", "中級", "高級", "自訂單字"]
 
     var body: some View {
         NavigationView {
@@ -200,10 +397,15 @@ private struct AddWordSheet: View {
                     TextField("中文意思（例如：辣炒年糕）", text: $meaning)
                 }
 
-                Section("選填輔助") {
+                Section("級別與輔助") {
+                    Picker("級別", selection: $level) {
+                        ForEach(levelChoices, id: \.self) { lv in
+                            Text(lv).tag(lv)
+                        }
+                    }
                     TextField("羅馬拼音（例如：tteok-bokk-i）", text: $romanization)
                     TextField("實際發音提醒（例如：實際讀音：떡뽀끼）", text: $pronunciationNote)
-                    TextField("分類（例如：韓國美食）", text: $category)
+                    TextField("主題分類（例如：飲食餐飲）", text: $category)
                     TextField("韓文例句", text: $exampleKorean)
                     TextField("例句中文翻譯", text: $exampleMeaning)
                 }
@@ -223,6 +425,7 @@ private struct AddWordSheet: View {
                             pronunciationNote: pronunciationNote,
                             exampleKorean: exampleKorean,
                             exampleMeaning: exampleMeaning,
+                            level: level,
                             category: category
                         )
                         dismiss()
