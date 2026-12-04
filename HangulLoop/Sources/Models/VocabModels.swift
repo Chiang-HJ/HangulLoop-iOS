@@ -1,5 +1,14 @@
 import Foundation
 
+struct ExampleTokenPair: Codable, Hashable, Identifiable {
+    var ko: String
+    var zh: String
+    var role: String
+    var colorIndex: Int
+
+    var id: String { "\(colorIndex)|\(ko)|\(zh)" }
+}
+
 struct VocabWord: Identifiable, Codable, Hashable {
     var id: UUID
     var korean: String
@@ -9,6 +18,9 @@ struct VocabWord: Identifiable, Codable, Hashable {
     var definition: String
     var exampleKorean: String
     var exampleMeaning: String
+    var memoryTip: String
+    var grammarPattern: String
+    var tokenAlignments: [ExampleTokenPair]
     var level: String
     var category: String
     var isCustom: Bool
@@ -22,6 +34,9 @@ struct VocabWord: Identifiable, Codable, Hashable {
         definition: String = "",
         exampleKorean: String = "",
         exampleMeaning: String = "",
+        memoryTip: String = "",
+        grammarPattern: String = "",
+        tokenAlignments: [ExampleTokenPair] = [],
         level: String = "入門精選",
         category: String = "自訂單字",
         isCustom: Bool = false
@@ -34,6 +49,9 @@ struct VocabWord: Identifiable, Codable, Hashable {
         self.definition = definition
         self.exampleKorean = exampleKorean
         self.exampleMeaning = exampleMeaning
+        self.memoryTip = memoryTip
+        self.grammarPattern = grammarPattern
+        self.tokenAlignments = tokenAlignments
         self.level = level
         self.category = category
         self.isCustom = isCustom
@@ -49,6 +67,9 @@ struct VocabWord: Identifiable, Codable, Hashable {
         definition = try c.decodeIfPresent(String.self, forKey: .definition) ?? ""
         exampleKorean = try c.decodeIfPresent(String.self, forKey: .exampleKorean) ?? ""
         exampleMeaning = try c.decodeIfPresent(String.self, forKey: .exampleMeaning) ?? ""
+        memoryTip = try c.decodeIfPresent(String.self, forKey: .memoryTip) ?? ""
+        grammarPattern = try c.decodeIfPresent(String.self, forKey: .grammarPattern) ?? ""
+        tokenAlignments = try c.decodeIfPresent([ExampleTokenPair].self, forKey: .tokenAlignments) ?? []
         level = try c.decodeIfPresent(String.self, forKey: .level) ?? "自訂單字"
         category = try c.decodeIfPresent(String.self, forKey: .category) ?? "自訂單字"
         isCustom = try c.decodeIfPresent(Bool.self, forKey: .isCustom) ?? false
@@ -139,11 +160,19 @@ enum ReviewRating: String, CaseIterable {
 }
 
 enum ReinforcePromptMode: String, CaseIterable, Identifiable, Codable {
-    case stepped = "階梯進階（推薦）"
-    case koreanToSpeech = "看韓文唸韓文"
     case chineseToSpeech = "看中文唸韓文"
+    case koreanToChineseInput = "看韓文考中文"
 
     var id: String { rawValue }
+
+    init(from decoder: Decoder) throws {
+        let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? ""
+        if raw == Self.koreanToChineseInput.rawValue {
+            self = .koreanToChineseInput
+        } else {
+            self = .chineseToSpeech
+        }
+    }
 }
 
 enum ReinforcePoolMode: String, CaseIterable, Identifiable, Codable {
@@ -191,11 +220,12 @@ struct StudySettings: Codable, Equatable {
     var chineseTTSRate: Float = 0.50
     var preferredChineseVoiceIdentifier: String = ""
     var preferSupertonicTTS: Bool = true
+    var preferWhisperASR: Bool = true
     var supertonicVoiceStyle: String = "M1"
     var supertonicSpeed: Float = 1.00
     var showExample: Bool = true
     var allowOnlineSpeechFallback: Bool = false
-    var reinforcePromptMode: ReinforcePromptMode = .stepped
+    var reinforcePromptMode: ReinforcePromptMode = .chineseToSpeech
     var reinforcePoolMode: ReinforcePoolMode = .srsDue
     var selectedLevel: String = "入門精選"
     var selectedCategory: String = "全部"
@@ -228,11 +258,12 @@ struct StudySettings: Codable, Equatable {
         chineseTTSRate = try c.decodeIfPresent(Float.self, forKey: .chineseTTSRate) ?? 0.50
         preferredChineseVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredChineseVoiceIdentifier) ?? ""
         preferSupertonicTTS = try c.decodeIfPresent(Bool.self, forKey: .preferSupertonicTTS) ?? true
+        preferWhisperASR = try c.decodeIfPresent(Bool.self, forKey: .preferWhisperASR) ?? true
         supertonicVoiceStyle = try c.decodeIfPresent(String.self, forKey: .supertonicVoiceStyle) ?? "M1"
         supertonicSpeed = try c.decodeIfPresent(Float.self, forKey: .supertonicSpeed) ?? 1.00
         showExample = try c.decodeIfPresent(Bool.self, forKey: .showExample) ?? true
         allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
-        reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .stepped
+        reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .chineseToSpeech
         reinforcePoolMode = try c.decodeIfPresent(ReinforcePoolMode.self, forKey: .reinforcePoolMode) ?? .srsDue
         selectedLevel = try c.decodeIfPresent(String.self, forKey: .selectedLevel) ?? "入門精選"
         selectedCategory = try c.decodeIfPresent(String.self, forKey: .selectedCategory) ?? "全部"
@@ -276,5 +307,6 @@ struct SpeechComparisonResult: Identifiable {
     let confidencePercent: Int?
     let syllableDiffs: [SyllableDiff]
     let usedOnDeviceEngine: Bool
+    let engineLabel: String
     let feedback: String
 }

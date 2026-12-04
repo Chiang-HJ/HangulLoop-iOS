@@ -6,6 +6,7 @@ struct WordStudyView: View {
 
     @State private var showRomanization = false
     @State private var isFlipped = false
+    @State private var revealedViaForgot = false
     @State private var dragOffsetX: CGFloat = 0
 
     var body: some View {
@@ -53,6 +54,7 @@ struct WordStudyView: View {
             .onChange(of: store.currentStudyWord?.id) { _ in
                 showRomanization = false
                 isFlipped = false
+                revealedViaForgot = false
                 dragOffsetX = 0
                 if store.settings.autoPlayOnStudyCardAdvance, let word = store.currentStudyWord {
                     speech.speak(word.korean, rate: store.settings.ttsRate)
@@ -182,6 +184,21 @@ struct WordStudyView: View {
                 }
 
                 Spacer()
+
+                if store.studyBatchIndex > 0 && !store.isStudyBatchCompleted {
+                    Button {
+                        AppHaptics.lightTap()
+                        store.moveToPreviousStudyCard()
+                    } label: {
+                        GoogleIcon(name: "gicon_chevron_left", size: 16, color: th.textPrimary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 5)
+                            .background(th.card)
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(th.border, lineWidth: 1))
+                            .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 if !store.studyBatch.isEmpty && !store.isStudyBatchCompleted {
                     Text("\(store.studyBatchIndex + 1)/\(store.studyBatch.count)")
@@ -322,38 +339,8 @@ struct WordStudyView: View {
                                 .multilineTextAlignment(.center)
                         }
 
-                        if store.settings.showExample && !word.exampleKorean.isEmpty {
-                            VStack(spacing: 6) {
-                                Text(word.exampleKorean)
-                                    .font(.body.weight(.medium))
-                                    .foregroundColor(th.textPrimary)
-                                    .multilineTextAlignment(.center)
-                                if !word.exampleMeaning.isEmpty {
-                                    Text(word.exampleMeaning)
-                                        .font(.subheadline)
-                                        .foregroundColor(th.textSecondary)
-                                        .multilineTextAlignment(.center)
-                                }
-                                Button {
-                                    speech.speak(word.exampleKorean, rate: store.settings.ttsRate)
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        GoogleIcon(name: "gicon_volume_up", size: 14, color: th.primary)
-                                        Text("朗讀例句")
-                                            .font(.caption.weight(.semibold))
-                                    }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(th.primary.opacity(0.12))
-                                    .foregroundColor(th.primary)
-                                    .cornerRadius(8)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity)
-                            .background(th.cardAlt)
-                            .cornerRadius(12)
+                        WordMemoryAndHighlighterCard(word: word) { text in
+                            speech.speak(text, rate: store.settings.ttsRate)
                         }
                     } else {
                         Spacer(minLength: 18)
@@ -463,29 +450,48 @@ struct WordStudyView: View {
         HStack(spacing: 10) {
             Button {
                 AppHaptics.lightTap()
-                store.moveToPreviousStudyCard()
+                if revealedViaForgot {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        store.requeueCurrentStudyWordAndAdvance()
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.84)) {
+                        showRomanization = true
+                        isFlipped = true
+                        revealedViaForgot = true
+                    }
+                    if let word = store.currentStudyWord {
+                        speech.speak(word.korean, rate: store.settings.ttsRate)
+                    }
+                }
             } label: {
                 HStack(spacing: 5) {
-                    GoogleIcon(name: "gicon_chevron_left", size: 16)
-                    Text("上一張")
+                    GoogleIcon(
+                        name: revealedViaForgot ? "gicon_refresh" : "gicon_lightbulb",
+                        size: 16,
+                        color: revealedViaForgot ? .white : th.warning
+                    )
+                    Text(revealedViaForgot ? "下一張 (稍後重練)" : "忘記了")
                 }
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(th.card)
-                .foregroundColor(store.studyBatchIndex == 0 ? th.textSecondary.opacity(0.5) : th.textPrimary)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+                .background(revealedViaForgot ? th.warning : th.warning.opacity(0.12))
+                .foregroundColor(revealedViaForgot ? .white : th.warning)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14)
+                        .stroke(th.warning.opacity(0.45), lineWidth: revealedViaForgot ? 0 : 1)
+                )
                 .cornerRadius(14)
             }
             .buttonStyle(.plain)
-            .disabled(store.studyBatchIndex == 0)
 
             Button {
                 AppHaptics.lightTap()
                 store.markCurrentWordStudiedAndAdvance()
             } label: {
                 HStack(spacing: 6) {
-                    Text(store.studyBatchIndex + 1 == store.studyBatch.count ? "完成這組" : "記住了")
+                    Text(store.studyBatchIndex + 1 == store.studyBatch.count ? "完成這組" : (revealedViaForgot ? "還是記住了" : "記住了"))
                     GoogleIcon(name: "gicon_check", size: 16, color: .white)
                 }
                 .font(.subheadline.weight(.semibold))

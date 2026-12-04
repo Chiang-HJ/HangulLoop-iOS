@@ -113,11 +113,70 @@ enum HangulAnalyzer {
         return prev[rhs.count]
     }
 
+    static func extractActualPronunciation(from pronunciationNote: String) -> String? {
+        let marker = "實際讀音："
+        guard let range = pronunciationNote.range(of: marker) else { return nil }
+        let after = pronunciationNote[range.upperBound...]
+        let clean = after.split(whereSeparator: { ch in
+            ch == "（" || ch == "(" || ch == "·" || ch == "\n"
+        }).first.map(String.init)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return clean.isEmpty ? nil : clean
+    }
+
+    static func evaluateChineseAnswer(
+        userInput: String,
+        expectedMeaning: String,
+        extraDefinition: String = ""
+    ) -> Bool {
+        func normalizeZh(_ s: String) -> String {
+            var cleaned = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Strip parenthetical hints like （敬語） or (正式)
+            cleaned = cleaned.replacingOccurrences(of: "（[^）]*）", with: "", options: .regularExpression)
+            cleaned = cleaned.replacingOccurrences(of: "\\([^)]*\\)", with: "", options: .regularExpression)
+            cleaned = cleaned.replacingOccurrences(of: "[\\s.,!?。，！？…「」『』]", with: "", options: .regularExpression)
+            return cleaned.lowercased()
+        }
+
+        let inputNorm = normalizeZh(userInput)
+        guard !inputNorm.isEmpty else { return false }
+
+        let fullMeaningNorm = normalizeZh(expectedMeaning)
+        if inputNorm == fullMeaningNorm {
+            return true
+        }
+
+        let separators = CharacterSet(charactersIn: "、／/,，;；")
+        let tokens = expectedMeaning.components(separatedBy: separators)
+            .map { normalizeZh($0) }
+            .filter { !$0.isEmpty }
+
+        for tok in tokens {
+            if tok == inputNorm {
+                return true
+            }
+            if tok.count >= 2 && inputNorm.count >= 2 {
+                if tok.contains(inputNorm) || inputNorm.contains(tok) {
+                    return true
+                }
+            }
+        }
+
+        // Also allow matching clean keyword against extra definition if >= 2 characters
+        let defNorm = normalizeZh(extraDefinition)
+        if inputNorm.count >= 2 && defNorm.contains(inputNorm) {
+            return true
+        }
+
+        return false
+    }
+
     static func evaluatePronunciation(
         target: String,
+        phoneticTarget: String? = nil,
         recognized: String,
         confidence: Float?,
-        usedOnDeviceEngine: Bool
+        usedOnDeviceEngine: Bool,
+        engineLabel: String = ""
     ) -> SpeechComparisonResult {
         let trimmedTarget = target.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedHeard = recognized.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -128,16 +187,18 @@ enum HangulAnalyzer {
         let targetJamo = decomposeToJamo(trimmedTarget)
         let heardJamo = decomposeToJamo(trimmedHeard)
 
-        let accuracy: Int
-        if targetJamo.isEmpty {
-            accuracy = 0
-        } else if heardJamo.isEmpty {
-            accuracy = 0
-        } else {
-            let maxLen = max(targetJamo.count, heardJamo.count)
-            let dist = levenshteinDistance(targetJamo, heardJamo)
+        func scoreAgainst(expectedJamo: [String]) -> Int {
+            guard !expectedJamo.isEmpty, !heardJamo.isEmpty else { return 0 }
+            let maxLen = max(expectedJamo.count, heardJamo.count)
+            let dist = levenshteinDistance(expectedJamo, heardJamo)
             let raw = max(0.0, 1.0 - Double(dist) / Double(maxLen))
-            accuracy = Int((raw * 100.0).rounded())
+            return Int((raw * 100.0).rounded())
+        }
+
+        var accuracy = scoreAgainst(expectedJamo: targetJamo)
+        if let phonetic = phoneticTarget?.trimmingCharacters(in: .whitespacesAndNewlines), !phonetic.isEmpty {
+            let phoneticScore = scoreAgainst(expectedJamo: decomposeToJamo(phonetic))
+            accuracy = max(accuracy, phoneticScore)
         }
 
         let confidencePercent: Int? = confidence.flatMap { value in
@@ -181,11 +242,12 @@ enum HangulAnalyzer {
 
         return SpeechComparisonResult(
             targetText: trimmedTarget,
-            recognizedText: trimmedHeard.isEmpty ? "（未偵測到語音）" : trimmedHeard,
+            recognizedText: trimmedHeard.isEmpty ? "（未偵測到清晰韓文語音）" : trimmedHeard,
             accuracyPercent: accuracy,
             confidencePercent: confidencePercent,
             syllableDiffs: diffs,
             usedOnDeviceEngine: usedOnDeviceEngine,
+            engineLabel: engineLabel.isEmpty ? (usedOnDeviceEngine ? "裝置離線" : "系統辨識") : engineLabel,
             feedback: feedback
         )
     }

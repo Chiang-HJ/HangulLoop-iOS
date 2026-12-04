@@ -4,6 +4,8 @@ import UIKit
 struct SettingsView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
+    @EnvironmentObject private var modelManager: SupertonicModelManager
+    @EnvironmentObject private var whisperManager: WhisperModelManager
 
     @State private var showRestoreSheet = false
     @State private var showResetConfirm = false
@@ -32,35 +34,7 @@ struct SettingsView: View {
                     Toggle("單字練習換卡時自動發音", isOn: $store.settings.autoPlayOnStudyCardAdvance)
                 }
 
-                Section("離線語音引擎診斷") {
-                    statusRow(
-                        title: "韓語語音朗讀 (TTS)",
-                        ready: speech.hasHighQualityKoreanVoice,
-                        readyText: "已使用高品質人聲（\(speech.activeVoiceDisplayName)）",
-                        notReadyText: speech.hasKoreanTTSVoice
-                            ? "目前僅偵測到基礎壓縮音（\(speech.activeVoiceDisplayName)），聲音會偏生硬。建議至 iPhone「設定 → 輔助使用 → 朗讀內容 → 聲音 → 韓文」免費下載進階／優化音質（例如 Yuna 進階）。"
-                            : "未偵測到系統韓語聲音，請至 iPhone 設定 → 輔助使用 → 朗讀內容 → 聲音 下載韓語"
-                    )
-                    statusRow(
-                        title: "裝置端離線辨識 (ko-KR)",
-                        ready: speech.supportsOnDeviceKoreanSTT,
-                        readyText: "已就緒（飛航模式也能評分）",
-                        notReadyText: "尚未快取離線模型，請連網開啟備忘錄用韓文鍵盤麥克風聽寫一次"
-                    )
-                    statusRow(
-                        title: "麥克風與語音權限",
-                        ready: speech.micAuthorized && speech.speechAuthorized,
-                        readyText: "已授權",
-                        notReadyText: "尚未完整授權，點擊下方按鈕請求權限"
-                    )
-
-                    Button("請求權限並重新檢查") {
-                        Task {
-                            _ = await speech.requestPermissionsIfNeeded()
-                            speech.refreshCapabilities()
-                        }
-                    }
-                }
+                SupertonicSettingsSection()
 
                 Section("學習與練習偏好（自動保存）") {
                     Picker("單字學習每組詞數", selection: $store.settings.studyBatchSize) {
@@ -78,40 +52,13 @@ struct SettingsView: View {
                         }
                     }
 
-                    if !speech.availableKoreanVoices.isEmpty {
-                        Picker("韓語發音人聲", selection: $store.settings.preferredVoiceIdentifier) {
-                            Text("自動挑最高音質").tag("")
-                            ForEach(speech.availableKoreanVoices) { voice in
-                                Text("\(voice.name)（\(voice.qualityLabel)）").tag(voice.id)
-                            }
+                    Picker("強化記憶抽題範圍", selection: $store.settings.reinforcePoolMode) {
+                        ForEach(ReinforcePoolMode.allCases) { pool in
+                            Text(pool.rawValue).tag(pool)
                         }
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("韓語朗讀速度")
-                            Spacer()
-                            Text(String(format: "%.2f", store.settings.ttsRate))
-                                .font(.caption.monospaced())
-                                .foregroundColor(.secondary)
-                        }
-                        Slider(value: $store.settings.ttsRate, in: 0.30...0.58, step: 0.02)
-                        HStack(spacing: 8) {
-                            Button("慢速(0.40)") { store.settings.ttsRate = 0.40 }
-                            Button("自然(0.49)") { store.settings.ttsRate = 0.49 }
-                            Button("流暢(0.54)") { store.settings.ttsRate = 0.54 }
-                        }
-                        .font(.caption2.weight(.semibold))
-                        .buttonStyle(.bordered)
-
-                        Button("試聽：안녕하세요, 감사합니다") {
-                            speech.speak("안녕하세요, 감사합니다", rate: store.settings.ttsRate)
-                        }
-                        .font(.caption.weight(.semibold))
-                    }
-
-                    Toggle("單字背面顯示韓文例句", isOn: $store.settings.showExample)
-                    Toggle("若無離線辨識包，允許暫時連線辨識", isOn: $store.settings.allowOnlineSpeechFallback)
+                    Toggle("單字背面顯示韓文例句與逐詞解析", isOn: $store.settings.showExample)
 
                     if !speech.availableChineseVoices.isEmpty {
                         Picker("隨身聽中文聲線 (zh-TW)", selection: $store.settings.preferredChineseVoiceIdentifier) {
@@ -134,7 +81,70 @@ struct SettingsView: View {
                     }
                 }
 
-                SupertonicSettingsSection()
+                Section {
+                    statusRow(
+                        title: "離線 AI 模組總覽",
+                        ready: modelManager.isModelReady && whisperManager.isModelReady,
+                        readyText: "Supertonic 2 發音與 Whisper AI 聽寫皆已就緒，可完全離線使用。",
+                        notReadyText: "尚未下載全部 AI 模組時，系統將暫時由 iPhone 內建語音提供基礎發音與無提示辨識。"
+                    )
+
+                    if !(modelManager.isModelReady && store.settings.preferSupertonicTTS) {
+                        statusRow(
+                            title: "系統韓語朗讀備援 (TTS)",
+                            ready: speech.hasHighQualityKoreanVoice,
+                            readyText: "已使用系統高音質韓語聲音（\(speech.activeVoiceDisplayName)）",
+                            notReadyText: speech.hasKoreanTTSVoice
+                                ? "目前使用系統基礎韓語聲（\(speech.activeVoiceDisplayName)），建議優先下載上方 Supertonic 2 離線 AI 發音。"
+                                : "未偵測到系統韓語聲音，建議直接下載上方 Supertonic 2 離線 AI 發音包。"
+                        )
+
+                        if !speech.availableKoreanVoices.isEmpty {
+                            Picker("系統韓語備援人聲", selection: $store.settings.preferredVoiceIdentifier) {
+                                Text("自動挑最高音質").tag("")
+                                ForEach(speech.availableKoreanVoices) { voice in
+                                    Text("\(voice.name)（\(voice.qualityLabel)）").tag(voice.id)
+                                }
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("系統韓語備援語速")
+                            Spacer()
+                            Text(String(format: "%.2f", store.settings.ttsRate))
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+                        Slider(value: $store.settings.ttsRate, in: 0.30...0.58, step: 0.02)
+                        HStack(spacing: 8) {
+                            Button("慢速(0.40)") { store.settings.ttsRate = 0.40 }
+                            Button("自然(0.49)") { store.settings.ttsRate = 0.49 }
+                            Button("流暢(0.54)") { store.settings.ttsRate = 0.54 }
+                        }
+                        .font(.caption2.weight(.semibold))
+                        .buttonStyle(.bordered)
+                    }
+
+                    Toggle("若尚未下載 Whisper AI，允許暫時連線系統辨識", isOn: $store.settings.allowOnlineSpeechFallback)
+
+                    statusRow(
+                        title: whisperManager.isModelReady && store.settings.preferWhisperASR ? "麥克風權限（Whisper AI 模式）" : "麥克風與系統辨識權限",
+                        ready: whisperManager.isModelReady && store.settings.preferWhisperASR ? speech.micAuthorized : (speech.micAuthorized && speech.speechAuthorized),
+                        readyText: "已授權",
+                        notReadyText: "尚未完整授權，點擊下方按鈕請求權限"
+                    )
+
+                    Button("請求權限並重新檢查") {
+                        Task {
+                            _ = await speech.requestPermissionsIfNeeded()
+                            speech.refreshCapabilities()
+                        }
+                    }
+                } header: {
+                    Text("系統語音備援（未下載 AI 模型時使用）")
+                }
 
                 Section {
                     HStack {

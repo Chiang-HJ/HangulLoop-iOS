@@ -13,7 +13,9 @@ struct KoreanVoiceOption: Identifiable, Hashable {
 final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     @Published var isSpeaking = false
     @Published var isRecording = false
+    @Published var isTranscribing = false
     @Published var isPlayingOwnVoice = false
+    @Published var preferWhisperASR = true
     @Published var liveTranscript = ""
     @Published var micLevel: Float = 0.0
     @Published var hasOwnRecording = false
@@ -45,10 +47,13 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     }
 
     private var activeTargetText = ""
+    private var activePhoneticTarget: String?
+    private var activeUsesWhisper = false
     private var latestConfidence: Float?
     private var latestUsedOnDevice = false
     private var finalizationWorkItem: DispatchWorkItem?
     private var didFinalizeCurrentAttempt = false
+    private var whisperTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -261,7 +266,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
     // MARK: - Recording & Offline Speech Accuracy
 
-    func startPracticeRecording(target: String, allowOnlineFallback: Bool) async {
+    func startPracticeRecording(target: String, phoneticTarget: String? = nil, allowOnlineFallback: Bool) async {
         WordAudioBookPlayer.shared.pausePlaybackIfActive()
         stopSpeaking()
         stopOwnVoicePlayback()
@@ -271,6 +276,9 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             return
         }
 
+        whisperTask?.cancel()
+        whisperTask = nil
+        isTranscribing = false
         errorMessage = nil
         statusMessage = nil
         lastResult = nil
@@ -278,25 +286,32 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         latestConfidence = nil
         didFinalizeCurrentAttempt = false
         activeTargetText = target
+        activePhoneticTarget = phoneticTarget
         finalizationWorkItem?.cancel()
         finalizationWorkItem = nil
 
-        let granted = await requestPermissionsIfNeeded()
-        guard granted else {
-            errorMessage = "請到 iPhone「設定 → 韓語記憶卡」開啟麥克風與語音辨識權限。"
-            return
+        let useWhisper = preferWhisperASR && WhisperModelManager.shared.isModelReady
+        activeUsesWhisper = useWhisper
+
+        if useWhisper {
+            let micGranted = await requestMicrophoneOnly()
+            guard micGranted else {
+                errorMessage = "請到 iPhone「設定 → 韓語記憶卡」開啟麥克風權限。"
+                return
+            }
+        } else {
+            let granted = await requestPermissionsIfNeeded()
+            guard granted else {
+                errorMessage = "請到 iPhone「設定 → 韓語記憶卡」開啟麥克風與語音辨識權限。"
+                return
+            }
         }
 
-        guard let recognizer = speechRecognizer else {
-            errorMessage = "裝置不支援韓語 (ko-KR) 語音辨識。"
-            return
+        let useOnDevice = speechRecognizer?.supportsOnDeviceRecognition ?? false
+        if !useWhisper && !useOnDevice && !allowOnlineFallback {
+            statusMessage = "未下載 Whisper AI 聽寫且系統未快取離線模型，本次僅提供錄音回放。"
         }
-
-        let useOnDevice = recognizer.supportsOnDeviceRecognition
-        if !useOnDevice && !allowOnlineFallback {
-            statusMessage = "系統尚未快取離線韓語模型，本次仍可錄音回放；如需辨識請在設定允許線上備援或先連網用一次系統韓文聽寫。"
-        }
-        latestUsedOnDevice = useOnDevice
+        latestUsedOnDevice = useWhisper || useOnDevice
 
         do {
             let session = AVAudioSession.sharedInstance()
@@ -326,9 +341,9 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             writer.open(url: targetURL, settings: fileSettings)
         }
 
-        let shouldRunSTT = useOnDevice || allowOnlineFallback
+        let shouldRunSystemSTT = !useWhisper && (useOnDevice || allowOnlineFallback)
         var activeRequest: SFSpeechAudioBufferRecognitionRequest?
-        if shouldRunSTT && recognizer.isAvailable {
+        if shouldRunSystemSTT, let recognizer = speechRecognizer, recognizer.isAvailable {
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.shouldReportPartialResults = true
             if useOnDevice {
@@ -337,7 +352,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             if #available(iOS 16.0, *) {
                 req.addsPunctuation = false
             }
-            req.contextualStrings = [target]
+            // Do NOT pass req.contextualStrings = [target] so the recognizer reports unbiased speech
             recognitionRequest = req
             activeRequest = req
 
@@ -365,7 +380,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
                     }
                 }
             }
-        } else if shouldRunSTT && !recognizer.isAvailable {
+        } else if !useWhisper && shouldRunSystemSTT {
             statusMessage = "語音辨識服務暫時無法使用，本次僅錄音供您回放對比。"
         }
 
@@ -390,12 +405,35 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             try audioEngine.start()
             isRecording = true
             hasOwnRecording = false
-            if shouldRunSTT {
-                statusMessage = useOnDevice ? "裝置端離線辨識中…請清晰朗讀" : "連線語音辨識中…請清晰朗讀"
+            if useWhisper {
+                statusMessage = "Whisper AI 離線收音中，請清晰朗讀"
+            } else if shouldRunSystemSTT {
+                statusMessage = useOnDevice ? "系統離線辨識中，請清晰朗讀" : "連線語音辨識中，請清晰朗讀"
             }
         } catch {
             cleanupRecognitionPipeline()
             errorMessage = "無法啟動錄音：\(error.localizedDescription)"
+        }
+    }
+
+    private func requestMicrophoneOnly() async -> Bool {
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .granted:
+            micAuthorized = true
+            return true
+        case .denied:
+            micAuthorized = false
+            return false
+        case .undetermined:
+            let granted = await withCheckedContinuation { continuation in
+                AVAudioSession.sharedInstance().requestRecordPermission { ok in
+                    continuation.resume(returning: ok)
+                }
+            }
+            micAuthorized = granted
+            return granted
+        @unknown default:
+            return false
         }
     }
 
@@ -414,8 +452,32 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         }
         hasOwnRecording = FileManager.default.fileExists(atPath: recordingFileURL.path)
 
+        if activeUsesWhisper && WhisperModelManager.shared.isModelReady {
+            isTranscribing = true
+            statusMessage = "Whisper AI 離線聽寫辨識中…"
+            let audioURL = recordingFileURL
+            let modelRoot = WhisperModelManager.shared.modelRootURL
+            whisperTask = Task { [weak self] in
+                guard let self = self else { return }
+                do {
+                    let res = try await WhisperASREngine.shared.transcribe(audioFileURL: audioURL, modelRootURL: modelRoot)
+                    guard !Task.isCancelled else { return }
+                    self.latestConfidence = res.confidence
+                    self.isTranscribing = false
+                    self.finalizeEvaluation(recognized: res.text, engineLabel: "Whisper 離線 AI")
+                } catch is CancellationError {
+                    self.isTranscribing = false
+                } catch {
+                    self.isTranscribing = false
+                    self.errorMessage = "Whisper 辨識失敗：\(error.localizedDescription)"
+                    self.finalizeEvaluation(recognized: "", engineLabel: "Whisper 離線 AI")
+                }
+            }
+            return
+        }
+
         if recognitionTask == nil {
-            statusMessage = "已完成錄音，可點擊「聽自己錄音」對比標準音。"
+            statusMessage = "已完成錄音，可播放對比標準音。"
             return
         }
 
@@ -430,7 +492,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: fallbackWork)
     }
 
-    private func finalizeEvaluation(recognized: String) {
+    private func finalizeEvaluation(recognized: String, engineLabel: String = "") {
         guard !didFinalizeCurrentAttempt else { return }
         didFinalizeCurrentAttempt = true
         finalizationWorkItem?.cancel()
@@ -438,9 +500,11 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
         let comparison = HangulAnalyzer.evaluatePronunciation(
             target: activeTargetText,
+            phoneticTarget: activePhoneticTarget,
             recognized: recognized,
             confidence: latestConfidence,
-            usedOnDeviceEngine: latestUsedOnDevice
+            usedOnDeviceEngine: latestUsedOnDevice,
+            engineLabel: engineLabel
         )
         lastResult = comparison
         statusMessage = nil

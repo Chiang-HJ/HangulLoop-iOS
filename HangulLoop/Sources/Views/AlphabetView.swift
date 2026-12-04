@@ -13,8 +13,13 @@ struct AlphabetView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
 
+    @State private var topic: BasicFoundationTopic = .hangul
     @State private var section: AlphabetTabSection = .chart
     @State private var selectedLetter: HangulLetter = HangulAlphabetData.basicConsonants[0]
+
+    // 數字時間組合互動狀態
+    @State private var interactiveHour: Int = 3
+    @State private var interactiveMinute: Int = 25
 
     // 拼字積木狀態
     @State private var builderInitialIndex: Int = 0
@@ -37,30 +42,74 @@ struct AlphabetView: View {
                 th.background.ignoresSafeArea()
 
                 VStack(spacing: 0) {
-                    Picker("學習模式", selection: $section) {
-                        ForEach(AlphabetTabSection.allCases) { item in
-                            Text(item.rawValue).tag(item)
+                    topicSelectorBar(theme: th)
+
+                    if topic == .hangul {
+                        Picker("學習模式", selection: $section) {
+                            ForEach(AlphabetTabSection.allCases) { item in
+                                Text(item.rawValue).tag(item)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal)
+                        .padding(.bottom, 8)
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
 
                     ScrollView(showsIndicators: false) {
-                        switch section {
-                        case .chart:
-                            chartContent(theme: th)
-                        case .builder:
-                            builderContent(theme: th)
-                        case .rules:
-                            rulesContent(theme: th)
-                        case .quiz:
-                            quizContent(theme: th)
+                        switch topic {
+                        case .hangul:
+                            switch section {
+                            case .chart:
+                                chartContent(theme: th)
+                            case .builder:
+                                builderContent(theme: th)
+                            case .rules:
+                                rulesContent(theme: th)
+                            case .quiz:
+                                quizContent(theme: th)
+                            }
+                        case .numbers:
+                            numbersContent(theme: th)
+                        case .counters:
+                            foundationPhraseList(
+                                items: BasicFoundationData.counters,
+                                introTitle: "韓國量詞必記規律",
+                                introBody: "物品數量多搭固有詞數字（一個、兩個…），樓層與韓元金額則搭漢字詞數字。點擊任意卡片即可播放例句。",
+                                theme: th
+                            )
+                        case .timeCalendar:
+                            foundationPhraseList(
+                                items: BasicFoundationData.timeAndCalendar,
+                                introTitle: "星期、月份與四季",
+                                introBody: "星期直接聯想漢字「月火水木金土日＋요일」，6 月 (유월) 與 10 月 (시월) 會省略尾音。",
+                                theme: th
+                            )
+                        case .particles:
+                            foundationPhraseList(
+                                items: BasicFoundationData.particles,
+                                introTitle: "看懂韓文句子的關鍵助詞",
+                                introBody: "助詞會依照前面名詞「有沒有尾音收音」切換兩種型態，是構成所有初級句子的骨架。",
+                                theme: th
+                            )
+                        case .pronounsPoliteness:
+                            foundationPhraseList(
+                                items: BasicFoundationData.pronounsAndPoliteness,
+                                introTitle: "代名詞與三階敬語",
+                                introBody: "對陌生人、店員與長輩保持禮貌「-요 體」，且盡量用職稱或「名字＋씨」取代直接喊「你」。",
+                                theme: th
+                            )
+                        case .starterPhrases:
+                            foundationPhraseList(
+                                items: BasicFoundationData.starterPhrases,
+                                introTitle: "高頻實用萬用句型",
+                                introBody: "背下句尾固定語塊，只要替換開頭的名詞或動詞詞幹就能立刻套用表達。",
+                                theme: th
+                            )
                         }
                     }
                 }
             }
-            .navigationTitle("韓文 40 音")
+            .navigationTitle("基礎學習")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 if quizOptions.isEmpty {
@@ -621,5 +670,276 @@ struct AlphabetView: View {
         if option.id == quizTarget.id { return th.success }
         if option.id == selected.id { return th.danger }
         return th.textSecondary
+    }
+
+    // MARK: - 基礎學習單元切換列與核心內容
+
+    private func topicSelectorBar(theme th: AppThemePalette) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(BasicFoundationTopic.allCases) { item in
+                    let isSelected = topic == item
+                    Button {
+                        AppHaptics.selection()
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            topic = item
+                        }
+                    } label: {
+                        Text(item.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(isSelected ? th.primary : th.card)
+                            .foregroundColor(isSelected ? .white : th.textPrimary)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 16)
+                                    .stroke(isSelected ? th.primary : th.border, lineWidth: 1)
+                            )
+                            .cornerRadius(16)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func numbersContent(theme th: AppThemePalette) -> some View {
+        let composed = BasicFoundationData.composeTimeExpression(hour: interactiveHour, minute: interactiveMinute)
+
+        return VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("韓語的兩套數字系統")
+                    .font(.headline)
+                    .foregroundColor(th.textPrimary)
+                Text("固有詞用來數年齡、物品個數與「幾點鐘」；漢字詞源自中文讀音，用來報電話、金額、日期、樓層與「幾分鐘」。")
+                    .font(.caption)
+                    .foregroundColor(th.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(th.card)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+            .cornerRadius(14)
+            .padding(.horizontal)
+
+            // 時間報時互動組合器（點數用固有詞 + 分鐘用漢字詞）
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    GoogleIconLabel(title: "時間混用組合示範器", icon: "gicon_tune", size: 15)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(th.primary)
+                    Spacer()
+                    Text(String(format: "%02d:%02d", interactiveHour, interactiveMinute))
+                        .font(.subheadline.monospaced().weight(.bold))
+                        .foregroundColor(th.accent)
+                }
+
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("點鐘（固有詞）")
+                            .font(.caption2)
+                            .foregroundColor(th.textSecondary)
+                        Stepper("\(interactiveHour) 點", value: $interactiveHour, in: 1...12)
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(8)
+                    .background(th.cardAlt)
+                    .cornerRadius(10)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("分鐘（漢字詞）")
+                            .font(.caption2)
+                            .foregroundColor(th.textSecondary)
+                        Stepper("\(interactiveMinute) 分", value: $interactiveMinute, in: 0...55, step: 5)
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(8)
+                    .background(th.cardAlt)
+                    .cornerRadius(10)
+                }
+
+                Button {
+                    AppHaptics.lightTap()
+                    speech.speak(composed.korean, rate: store.settings.ttsRate)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(composed.korean)
+                                .font(.title2.weight(.bold))
+                                .foregroundColor(th.primary)
+                            Text(composed.breakdown)
+                                .font(.caption2)
+                                .foregroundColor(th.textSecondary)
+                        }
+                        Spacer()
+                        GoogleIcon(name: "gicon_volume_up", size: 22, color: th.primary)
+                    }
+                    .padding(12)
+                    .background(th.primary.opacity(0.08))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.primary.opacity(0.25), lineWidth: 1))
+                    .cornerRadius(12)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(14)
+            .background(th.card)
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+            .cornerRadius(16)
+            .padding(.horizontal)
+
+            VStack(spacing: 8) {
+                ForEach(BasicFoundationData.coreNumbers) { entry in
+                    HStack(spacing: 10) {
+                        Text(entry.numeral)
+                            .font(.subheadline.monospaced().weight(.bold))
+                            .frame(width: 54, alignment: .leading)
+                            .foregroundColor(th.textPrimary)
+
+                        Button {
+                            guard !entry.nativeKo.hasPrefix("—") else { return }
+                            AppHaptics.lightTap()
+                            let spoken = entry.nativeKo.components(separatedBy: " ").first ?? entry.nativeKo
+                            speech.speak(spoken, rate: store.settings.ttsRate)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(entry.nativeKo)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(entry.nativeKo.hasPrefix("—") ? th.textSecondary : th.primary)
+                                Text(entry.nativeRom)
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(th.textSecondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 8)
+                            .background(th.cardAlt)
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            AppHaptics.lightTap()
+                            speech.speak(entry.sinoKo, rate: store.settings.ttsRate)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(entry.sinoKo)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(th.accent)
+                                Text(entry.sinoRom)
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(th.textSecondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 8)
+                            .background(th.cardAlt)
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(th.card)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
+                    .cornerRadius(12)
+                }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.vertical, 10)
+    }
+
+    private func foundationPhraseList(
+        items: [FoundationPhraseItem],
+        introTitle: String,
+        introBody: String,
+        theme th: AppThemePalette
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(introTitle)
+                    .font(.headline)
+                    .foregroundColor(th.textPrimary)
+                Text(introBody)
+                    .font(.caption)
+                    .foregroundColor(th.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(th.card)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+            .cornerRadius(14)
+            .padding(.horizontal)
+
+            ForEach(items) { item in
+                Button {
+                    AppHaptics.lightTap()
+                    speech.speak(item.korean, rate: store.settings.ttsRate)
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text(item.title)
+                                .font(.subheadline.weight(.bold))
+                                .foregroundColor(th.textPrimary)
+                            Spacer()
+                            Text(item.tag)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(th.primary.opacity(0.12))
+                                .foregroundColor(th.primary)
+                                .cornerRadius(6)
+                        }
+
+                        if !item.subtitle.isEmpty {
+                            Text(item.subtitle)
+                                .font(.caption)
+                                .foregroundColor(th.textSecondary)
+                        }
+
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.korean)
+                                    .font(.title3.weight(.bold))
+                                    .foregroundColor(th.primary)
+                                Text("[\(item.romanization)]")
+                                    .font(.caption.monospaced())
+                                    .foregroundColor(th.textSecondary)
+                                Text(item.meaning)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundColor(th.textPrimary)
+                            }
+                            Spacer()
+                            GoogleIcon(name: "gicon_volume_up", size: 22, color: th.primary)
+                        }
+                        .padding(10)
+                        .background(th.cardAlt)
+                        .cornerRadius(10)
+
+                        if !item.tip.isEmpty {
+                            HStack(alignment: .top, spacing: 6) {
+                                GoogleIcon(name: "gicon_lightbulb", size: 14, color: th.warning)
+                                Text(item.tip)
+                                    .font(.caption)
+                                    .foregroundColor(th.textSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(th.card)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+                    .cornerRadius(16)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal)
+            }
+        }
+        .padding(.vertical, 10)
     }
 }

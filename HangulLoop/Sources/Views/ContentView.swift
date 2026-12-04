@@ -5,6 +5,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
     @EnvironmentObject private var modelManager: SupertonicModelManager
+    @EnvironmentObject private var whisperManager: WhisperModelManager
     @EnvironmentObject private var audioBook: WordAudioBookPlayer
 
     var body: some View {
@@ -31,7 +32,7 @@ struct ContentView: View {
 
             AlphabetView()
                 .tabItem {
-                    Label("40音", image: "gicon_translate")
+                    Label("基礎學習", image: "gicon_translate")
                 }
                 .tag(LearningStore.Tab.alphabet.rawValue)
 
@@ -65,6 +66,7 @@ struct ContentView: View {
     private func syncSpeechSettings() {
         speech.preferredVoiceIdentifier = store.settings.preferredVoiceIdentifier
         speech.preferredChineseVoiceIdentifier = store.settings.preferredChineseVoiceIdentifier
+        speech.preferWhisperASR = store.settings.preferWhisperASR
         let controller = SupertonicPlaybackController.shared
         controller.preferSupertonic = store.settings.preferSupertonicTTS
         controller.voiceStyle = store.settings.supertonicVoiceStyle

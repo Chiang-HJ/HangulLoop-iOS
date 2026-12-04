@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SpeechCheckPanel: View {
     let targetText: String
+    let phoneticTarget: String?
     let showStandardButton: Bool
     let onEvaluated: ((SpeechComparisonResult) -> Void)?
 
@@ -10,10 +11,12 @@ struct SpeechCheckPanel: View {
 
     init(
         targetText: String,
+        phoneticTarget: String? = nil,
         showStandardButton: Bool = true,
         onEvaluated: ((SpeechComparisonResult) -> Void)? = nil
     ) {
         self.targetText = targetText
+        self.phoneticTarget = phoneticTarget
         self.showStandardButton = showStandardButton
         self.onEvaluated = onEvaluated
     }
@@ -44,28 +47,45 @@ struct SpeechCheckPanel: View {
                     AppHaptics.lightTap()
                     if speech.isRecording {
                         speech.stopRecordingAndEvaluate()
-                    } else {
+                    } else if !speech.isTranscribing {
                         Task {
                             await speech.startPracticeRecording(
                                 target: targetText,
+                                phoneticTarget: phoneticTarget,
                                 allowOnlineFallback: store.settings.allowOnlineSpeechFallback
                             )
                         }
                     }
                 } label: {
-                    GoogleIconLabel(
-                        title: speech.isRecording ? "停止並評分" : "開始朗讀偵測",
-                        icon: speech.isRecording ? "gicon_stop" : "gicon_mic",
-                        size: 18
-                    )
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 11)
-                    .background(speech.isRecording ? th.danger : th.primary)
-                    .foregroundColor(.white)
-                    .cornerRadius(12)
+                    if speech.isTranscribing {
+                        HStack(spacing: 6) {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(.white)
+                            Text("Whisper AI 離線辨識中")
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(th.primary.opacity(0.75))
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
+                    } else {
+                        GoogleIconLabel(
+                            title: speech.isRecording ? "停止並評分" : "開始朗讀偵測",
+                            icon: speech.isRecording ? "gicon_stop" : "gicon_mic",
+                            size: 18
+                        )
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 11)
+                        .background(speech.isRecording ? th.danger : th.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(12)
+                    }
                 }
                 .buttonStyle(.plain)
+                .disabled(speech.isTranscribing)
             }
 
             if speech.isRecording {
@@ -175,7 +195,7 @@ struct SpeechResultCard: View {
                         Text("發音比對結果")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(theme.textPrimary)
-                        Text(result.usedOnDeviceEngine ? "裝置離線" : "連線辨識")
+                        Text(result.engineLabel)
                             .font(.caption2.weight(.medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)

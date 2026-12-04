@@ -10,6 +10,7 @@ struct WordBankView: View {
     @State private var selectedCategory = "全部"
     @State private var searchText = ""
     @State private var displayLimit = 200
+    @State private var cachedMatchingWords: [VocabWord] = []
     @State private var inspectedWord: VocabWord?
 
     @State private var showAudioBookSheet = false
@@ -31,24 +32,27 @@ struct WordBankView: View {
         return ordered
     }
 
-    private var matchingWords: [VocabWord] {
+    private var displayedWords: [VocabWord] {
+        Array(cachedMatchingWords.prefix(displayLimit))
+    }
+
+    private func refreshMatchingWords() {
         let levelPool = store.wordsMatchingLevel(selectedLevel)
         let catPool = selectedCategory == "全部"
             ? levelPool
             : levelPool.filter { $0.category == selectedCategory }
 
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return catPool }
-        return catPool.filter {
+        guard !q.isEmpty else {
+            cachedMatchingWords = catPool
+            return
+        }
+        cachedMatchingWords = catPool.filter {
             $0.korean.lowercased().contains(q) ||
             $0.meaning.lowercased().contains(q) ||
             $0.romanization.lowercased().contains(q) ||
             $0.definition.lowercased().contains(q)
         }
-    }
-
-    private var displayedWords: [VocabWord] {
-        Array(matchingWords.prefix(displayLimit))
     }
 
     var body: some View {
@@ -124,7 +128,7 @@ struct WordBankView: View {
                                 .scaleEffect(0.75)
                         }
 
-                        Text("符合 \(matchingWords.count) 筆")
+                        Text("符合 \(cachedMatchingWords.count) 筆")
                             .font(.caption)
                             .foregroundColor(th.textSecondary)
                     }
@@ -132,7 +136,7 @@ struct WordBankView: View {
                     .padding(.vertical, 6)
 
                     WordBankAudioBookBar(
-                        filteredWords: matchingWords,
+                        filteredWords: cachedMatchingWords,
                         filterSummary: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             ? "\(selectedLevel)·\(selectedCategory)"
                             : "搜尋「\(searchText)」"
@@ -161,13 +165,13 @@ struct WordBankView: View {
                                 }
                         }
 
-                        if matchingWords.count > displayedWords.count {
+                        if cachedMatchingWords.count > displayedWords.count {
                             Button {
                                 displayLimit += 200
                             } label: {
                                 HStack {
                                     Spacer()
-                                    Text("載入更多（還有 \(matchingWords.count - displayedWords.count) 筆）")
+                                    Text("載入更多（還有 \(cachedMatchingWords.count - displayedWords.count) 筆）")
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundColor(th.primary)
                                     Spacer()
@@ -224,7 +228,7 @@ struct WordBankView: View {
             }
             .sheet(isPresented: $showAudioBookSheet) {
                 WordAudioBookSheet(
-                    wordBankFilteredWords: matchingWords,
+                    wordBankFilteredWords: cachedMatchingWords,
                     wordBankFilterSummary: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         ? "\(selectedLevel)·\(selectedCategory)"
                         : "搜尋「\(searchText)」"
@@ -232,6 +236,24 @@ struct WordBankView: View {
                 .environmentObject(store)
                 .environmentObject(speech)
                 .environmentObject(audioBook)
+            }
+            .onAppear {
+                refreshMatchingWords()
+            }
+            .onChange(of: selectedLevel) { _ in
+                refreshMatchingWords()
+            }
+            .onChange(of: selectedCategory) { _ in
+                refreshMatchingWords()
+            }
+            .onChange(of: searchText) { _ in
+                refreshMatchingWords()
+            }
+            .onChange(of: store.allWords.count) { _ in
+                refreshMatchingWords()
+            }
+            .onChange(of: store.isVocabularyLoaded) { _ in
+                refreshMatchingWords()
             }
             .sheet(isPresented: $showAddWordSheet) {
                 AddWordSheet()
@@ -412,40 +434,15 @@ private struct WordDetailSheet: View {
                             }
                         }
 
-                        if !word.exampleKorean.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("例句")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundColor(th.textSecondary)
-                                Text(word.exampleKorean)
-                                    .font(.body.weight(.medium))
-                                    .foregroundColor(th.textPrimary)
-                                if !word.exampleMeaning.isEmpty {
-                                    Text(word.exampleMeaning)
-                                        .font(.subheadline)
-                                        .foregroundColor(th.textSecondary)
-                                }
-                                Button {
-                                    speech.speak(word.exampleKorean, rate: store.settings.ttsRate)
-                                } label: {
-                                    GoogleIconLabel(title: "朗讀例句", icon: "gicon_volume_up", size: 14)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(th.primary.opacity(0.12))
-                                        .foregroundColor(th.primary)
-                                        .cornerRadius(8)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(th.card)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
-                            .cornerRadius(12)
+                        WordMemoryAndHighlighterCard(word: word) { text in
+                            speech.speak(text, rate: store.settings.ttsRate)
                         }
 
-                        SpeechCheckPanel(targetText: word.korean, showStandardButton: false) { result in
+                        SpeechCheckPanel(
+                            targetText: word.korean,
+                            phoneticTarget: HangulAnalyzer.extractActualPronunciation(from: word.pronunciationNote),
+                            showStandardButton: false
+                        ) { result in
                             store.recordSpeakingAccuracy(for: word, accuracy: result.accuracyPercent)
                         }
                     }

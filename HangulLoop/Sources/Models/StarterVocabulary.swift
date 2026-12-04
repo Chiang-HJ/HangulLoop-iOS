@@ -27,7 +27,7 @@ enum StarterVocabulary {
         _ category: String,
         note: String = ""
     ) -> VocabWord {
-        VocabWord(
+        let base = VocabWord(
             id: stableID("\(category)|\(korean)"),
             korean: korean,
             romanization: rom,
@@ -40,6 +40,7 @@ enum StarterVocabulary {
             category: category,
             isCustom: false
         )
+        return StarterEnrichments.apply(to: base)
     }
 
     static func loadBundledTOPIKWords() -> [VocabWord] {

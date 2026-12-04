@@ -1,10 +1,6 @@
 import Foundation
 
-struct SupertonicModelFileSpec: Equatable {
-    let relativePath: String
-    let displayName: String
-    let expectedBytes: Int64
-}
+typealias SupertonicModelFileSpec = DownloadFileSpec
 
 @MainActor
 final class SupertonicModelManager: NSObject, ObservableObject {
@@ -12,21 +8,21 @@ final class SupertonicModelManager: NSObject, ObservableObject {
 
     static let baseURLString = "https://huggingface.co/Supertone/supertonic-2/resolve/main/"
 
-    static let coreFiles: [SupertonicModelFileSpec] = [
-        SupertonicModelFileSpec(relativePath: "onnx/tts.json", displayName: "模型設定檔", expectedBytes: 8_699),
-        SupertonicModelFileSpec(relativePath: "onnx/unicode_indexer.json", displayName: "韓文字母索引", expectedBytes: 262_196),
-        SupertonicModelFileSpec(relativePath: "onnx/duration_predictor.onnx", displayName: "語速時長預測器", expectedBytes: 1_521_526),
-        SupertonicModelFileSpec(relativePath: "onnx/text_encoder.onnx", displayName: "文字語意編碼器", expectedBytes: 27_431_318),
-        SupertonicModelFileSpec(relativePath: "onnx/vector_estimator.onnx", displayName: "聲學擴散主模型", expectedBytes: 132_471_364),
-        SupertonicModelFileSpec(relativePath: "onnx/vocoder.onnx", displayName: "高音質聲碼器", expectedBytes: 101_405_066)
+    static let coreFiles: [DownloadFileSpec] = [
+        DownloadFileSpec(relativePath: "onnx/tts.json", displayName: "模型設定檔", expectedBytes: 8_699),
+        DownloadFileSpec(relativePath: "onnx/unicode_indexer.json", displayName: "韓文字母索引", expectedBytes: 262_196),
+        DownloadFileSpec(relativePath: "onnx/duration_predictor.onnx", displayName: "語速時長預測器", expectedBytes: 1_521_526),
+        DownloadFileSpec(relativePath: "onnx/text_encoder.onnx", displayName: "文字語意編碼器", expectedBytes: 27_431_318),
+        DownloadFileSpec(relativePath: "onnx/vector_estimator.onnx", displayName: "聲學擴散主模型", expectedBytes: 132_471_364),
+        DownloadFileSpec(relativePath: "onnx/vocoder.onnx", displayName: "高音質聲碼器", expectedBytes: 101_405_066)
     ]
 
-    static let voiceFiles: [SupertonicModelFileSpec] = [
-        SupertonicModelFileSpec(relativePath: "voice_styles/M1.json", displayName: "男聲 M1 音色", expectedBytes: 420_510),
-        SupertonicModelFileSpec(relativePath: "voice_styles/F1.json", displayName: "女聲 F1 音色", expectedBytes: 420_050)
+    static let voiceFiles: [DownloadFileSpec] = [
+        DownloadFileSpec(relativePath: "voice_styles/M1.json", displayName: "男聲 M1 音色", expectedBytes: 420_510),
+        DownloadFileSpec(relativePath: "voice_styles/F1.json", displayName: "女聲 F1 音色", expectedBytes: 420_050)
     ]
 
-    static let allRequiredFiles: [SupertonicModelFileSpec] = coreFiles + voiceFiles
+    static let allRequiredFiles: [DownloadFileSpec] = coreFiles + voiceFiles
     static let totalExpectedBytes: Int64 = allRequiredFiles.reduce(0) { $0 + $1.expectedBytes }
 
     @Published private(set) var isModelReady: Bool = false
@@ -40,7 +36,7 @@ final class SupertonicModelManager: NSObject, ObservableObject {
     @Published var errorMessage: String?
 
     private var downloadLoopTask: Task<Void, Never>?
-    private var activeBridge: DownloadTaskBridge?
+    private var activeBridge: ModelDownloadTaskBridge?
 
     let modelRootURL: URL
     let wavCacheURL: URL
@@ -70,15 +66,15 @@ final class SupertonicModelManager: NSObject, ObservableObject {
 
     func isVoiceAvailable(_ styleName: String) -> Bool {
         guard isModelReady else { return false }
-        let path = voiceStyleURL(for: styleName).path
-        return FileManager.default.fileExists(atPath: path)
+        return FileManager.default.fileExists(atPath: voiceStyleURL(for: styleName).path)
     }
 
     func refreshStatus() {
-        let ready = Self.allRequiredFiles.allSatisfy { isFileValid($0) }
-        isModelReady = ready
-        diskUsageMB = Double(directorySizeBytes(at: modelRootURL)) / (1024.0 * 1024.0)
-        cacheUsageMB = Double(directorySizeBytes(at: wavCacheURL)) / (1024.0 * 1024.0)
+        isModelReady = Self.allRequiredFiles.allSatisfy {
+            ModelStorageHelper.isFileValid(at: localURL(for: $0), expectedBytes: $0.expectedBytes)
+        }
+        diskUsageMB = Double(ModelStorageHelper.directorySizeBytes(at: modelRootURL)) / (1024.0 * 1024.0)
+        cacheUsageMB = Double(ModelStorageHelper.directorySizeBytes(at: wavCacheURL)) / (1024.0 * 1024.0)
     }
 
     func startDownload() {
@@ -124,21 +120,8 @@ final class SupertonicModelManager: NSObject, ObservableObject {
         refreshStatus()
     }
 
-    // MARK: - Internal Helpers
-
-    private func localURL(for spec: SupertonicModelFileSpec) -> URL {
+    private func localURL(for spec: DownloadFileSpec) -> URL {
         modelRootURL.appendingPathComponent(spec.relativePath)
-    }
-
-    private func isFileValid(_ spec: SupertonicModelFileSpec) -> Bool {
-        let url = localURL(for: spec)
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = attrs[.size] as? Int64 else {
-            return false
-        }
-        // Require at least 95% of expected size to guard against truncated partial downloads
-        let minExpected = max(100, (spec.expectedBytes * 95) / 100)
-        return size >= minExpected
     }
 
     private func runDownloadPipeline() async {
@@ -148,14 +131,11 @@ final class SupertonicModelManager: NSObject, ObservableObject {
                 at: modelRootURL.appendingPathComponent("voice_styles", isDirectory: true),
                 withIntermediateDirectories: true
             )
-            var excludedValues = URLResourceValues()
-            excludedValues.isExcludedFromBackup = true
-            var mutableRoot = modelRootURL
-            try? mutableRoot.setResourceValues(excludedValues)
+            ModelStorageHelper.excludeFromBackup(modelRootURL)
 
             var completedSoFar: Int64 = 0
             for spec in Self.allRequiredFiles {
-                if isFileValid(spec) {
+                if ModelStorageHelper.isFileValid(at: localURL(for: spec), expectedBytes: spec.expectedBytes) {
                     completedSoFar += spec.expectedBytes
                 }
             }
@@ -163,7 +143,8 @@ final class SupertonicModelManager: NSObject, ObservableObject {
 
             for (index, spec) in Self.allRequiredFiles.enumerated() {
                 try Task.checkCancellation()
-                if isFileValid(spec) {
+                let dest = localURL(for: spec)
+                if ModelStorageHelper.isFileValid(at: dest, expectedBytes: spec.expectedBytes) {
                     continue
                 }
 
@@ -171,19 +152,12 @@ final class SupertonicModelManager: NSObject, ObservableObject {
                 guard let remoteURL = URL(string: Self.baseURLString + spec.relativePath) else {
                     throw NSError(domain: "SupertonicDownload", code: -1, userInfo: [NSLocalizedDescriptionKey: "無效的下載網址"])
                 }
-                let destination = localURL(for: spec)
                 let baseCompleted = completedSoFar
 
-                try await downloadWithRetry(
-                    from: remoteURL,
-                    to: destination,
-                    expectedBytes: spec.expectedBytes,
-                    maxAttempts: 2
-                ) { [weak self] bytesWrittenForCurrentFile in
+                try await downloadWithRetry(from: remoteURL, to: dest, expectedBytes: spec.expectedBytes) { [weak self] written in
                     Task { @MainActor [weak self] in
                         guard let self = self, self.isDownloading else { return }
-                        let capped = min(bytesWrittenForCurrentFile, spec.expectedBytes)
-                        self.updateByteProgress(completedBytes: baseCompleted + capped)
+                        self.updateByteProgress(completedBytes: baseCompleted + min(written, spec.expectedBytes))
                     }
                 }
 
@@ -202,7 +176,7 @@ final class SupertonicModelManager: NSObject, ObservableObject {
             refreshStatus()
         } catch {
             isDownloading = false
-            errorMessage = "下載中斷：\(error.localizedDescription)（再次點擊可接續下載未完成檔案）"
+            errorMessage = "下載中斷：\(error.localizedDescription)"
             refreshStatus()
         }
     }
@@ -217,205 +191,32 @@ final class SupertonicModelManager: NSObject, ObservableObject {
         from remoteURL: URL,
         to destinationURL: URL,
         expectedBytes: Int64,
-        maxAttempts: Int,
         onBytesWritten: @escaping @Sendable (Int64) -> Void
     ) async throws {
         var lastError: Error?
-        for attempt in 1...maxAttempts {
+        for attempt in 1...2 {
             try Task.checkCancellation()
+            let bridge = ModelDownloadTaskBridge(destinationURL: destinationURL, onBytesWritten: onBytesWritten)
+            activeBridge = bridge
+            defer {
+                if activeBridge === bridge { activeBridge = nil }
+            }
             do {
-                try await downloadSingleFile(
-                    from: remoteURL,
-                    to: destinationURL,
-                    expectedBytes: expectedBytes,
-                    onBytesWritten: onBytesWritten
-                )
+                let path = try await bridge.download(url: remoteURL)
+                guard ModelStorageHelper.isFileValid(at: path, expectedBytes: (expectedBytes * 90) / 100) else {
+                    try? FileManager.default.removeItem(at: path)
+                    throw NSError(domain: "SupertonicDownload", code: -3, userInfo: [NSLocalizedDescriptionKey: "檔案校驗大小不完整"])
+                }
                 return
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
                 lastError = error
-                if attempt < maxAttempts {
-                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if attempt < 2 {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
                 }
             }
         }
         throw lastError ?? NSError(domain: "SupertonicDownload", code: -2, userInfo: [NSLocalizedDescriptionKey: "下載失敗"])
-    }
-
-    private func downloadSingleFile(
-        from remoteURL: URL,
-        to destinationURL: URL,
-        expectedBytes: Int64,
-        onBytesWritten: @escaping @Sendable (Int64) -> Void
-    ) async throws {
-        let bridge = DownloadTaskBridge(destinationURL: destinationURL, onBytesWritten: onBytesWritten)
-        activeBridge = bridge
-        defer {
-            if activeBridge === bridge {
-                activeBridge = nil
-            }
-        }
-
-        let downloadedPath = try await bridge.download(url: remoteURL)
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: downloadedPath.path),
-              let fileSize = attrs[.size] as? Int64,
-              fileSize >= max(100, (expectedBytes * 90) / 100) else {
-            try? FileManager.default.removeItem(at: downloadedPath)
-            throw NSError(
-                domain: "SupertonicDownload",
-                code: -3,
-                userInfo: [NSLocalizedDescriptionKey: "檔案校驗大小不完整，請確認網路連線正常"]
-            )
-        }
-    }
-
-    private func directorySizeBytes(at url: URL) -> Int64 {
-        guard let enumerator = FileManager.default.enumerator(
-            at: url,
-            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return 0
-        }
-        var total: Int64 = 0
-        for case let fileURL as URL in enumerator {
-            guard let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
-                  values.isRegularFile == true,
-                  let size = values.fileSize else {
-                continue
-            }
-            total += Int64(size)
-        }
-        return total
-    }
-}
-
-private final class DownloadTaskBridge: NSObject, URLSessionDownloadDelegate {
-    private let destinationURL: URL
-    private let onBytesWritten: @Sendable (Int64) -> Void
-    private var session: URLSession?
-    private var task: URLSessionDownloadTask?
-    private var continuation: CheckedContinuation<URL, Error>?
-    private let lock = NSLock()
-    private var isFinished = false
-
-    init(destinationURL: URL, onBytesWritten: @escaping @Sendable (Int64) -> Void) {
-        self.destinationURL = destinationURL
-        self.onBytesWritten = onBytesWritten
-        super.init()
-    }
-
-    func download(url: URL) async throws -> URL {
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { cont in
-                lock.lock()
-                self.continuation = cont
-                let cfg = URLSessionConfiguration.default
-                cfg.timeoutIntervalForRequest = 60
-                cfg.timeoutIntervalForResource = 1800
-                cfg.waitsForConnectivity = true
-                let session = URLSession(configuration: cfg, delegate: self, delegateQueue: nil)
-                self.session = session
-                var request = URLRequest(url: url)
-                request.setValue("HangulLoop-iOS/1.0", forHTTPHeaderField: "User-Agent")
-                let task = session.downloadTask(with: request)
-                self.task = task
-                lock.unlock()
-                task.resume()
-            }
-        } onCancel: {
-            self.cancel()
-        }
-    }
-
-    func cancel() {
-        lock.lock()
-        let currentTask = task
-        let currentSession = session
-        let cont = continuation
-        let alreadyFinished = isFinished
-        if !alreadyFinished {
-            isFinished = true
-            continuation = nil
-        }
-        lock.unlock()
-
-        currentTask?.cancel()
-        currentSession?.invalidateAndCancel()
-        if !alreadyFinished {
-            cont?.resume(throwing: CancellationError())
-        }
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        onBytesWritten(totalBytesWritten)
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didFinishDownloadingTo location: URL
-    ) {
-        // Check HTTP status if available before touching the payload
-        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            finish(with: .failure(NSError(
-                domain: "SupertonicDownload",
-                code: http.statusCode,
-                userInfo: [NSLocalizedDescriptionKey: "伺服器回應 HTTP \(http.statusCode)"]
-            )))
-            return
-        }
-
-        // Move downloaded temporary file immediately before URLSession deletes `location` upon return
-        do {
-            let parent = destinationURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destinationURL.path) {
-                try FileManager.default.removeItem(at: destinationURL)
-            }
-            try FileManager.default.moveItem(at: location, to: destinationURL)
-            finish(with: .success(destinationURL))
-        } catch {
-            finish(with: .failure(error))
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error = error else { return }
-        if (error as NSError).code == NSURLErrorCancelled {
-            finish(with: .failure(CancellationError()))
-        } else {
-            finish(with: .failure(error))
-        }
-    }
-
-    private func finish(with result: Result<URL, Error>) {
-        lock.lock()
-        guard !isFinished else {
-            lock.unlock()
-            return
-        }
-        isFinished = true
-        let cont = continuation
-        continuation = nil
-        let activeSession = session
-        session = nil
-        task = nil
-        lock.unlock()
-
-        activeSession?.finishTasksAndInvalidate()
-        switch result {
-        case .success(let url):
-            cont?.resume(returning: url)
-        case .failure(let err):
-            cont?.resume(throwing: err)
-        }
     }
 }

@@ -219,6 +219,27 @@ final class LearningStore: ObservableObject {
         }
     }
 
+    func requeueCurrentStudyWordAndAdvance() {
+        guard let word = currentStudyWord else { return }
+        var prog = progress(for: word)
+        prog.hasLearnedInStudy = true
+        prog.wrongCount += 1
+        prog.lastPracticedAt = Date()
+        progressMap[word.id.uuidString] = prog
+        recordDailyPracticeActivity()
+
+        if studyBatch.last?.id != word.id {
+            studyBatch.append(word)
+        }
+        persist()
+
+        if studyBatchIndex + 1 < studyBatch.count {
+            studyBatchIndex += 1
+        } else {
+            isStudyBatchCompleted = true
+        }
+    }
+
     func moveToPreviousStudyCard() {
         if isStudyBatchCompleted {
             isStudyBatchCompleted = false
@@ -286,14 +307,7 @@ final class LearningStore: ObservableObject {
     }
 
     func shouldShowKoreanPrompt(for word: VocabWord) -> Bool {
-        switch settings.reinforcePromptMode {
-        case .koreanToSpeech:
-            return true
-        case .chineseToSpeech:
-            return false
-        case .stepped:
-            return progress(for: word).repetitions < 2
-        }
+        settings.reinforcePromptMode == .koreanToChineseInput
     }
 
     func suggestedRating(accuracy: Int, usedHint: Bool) -> ReviewRating {
