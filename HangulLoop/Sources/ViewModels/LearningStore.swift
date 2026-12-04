@@ -4,7 +4,15 @@ import Foundation
 final class LearningStore: ObservableObject {
     static let levelOrder = ["全部", "入門精選", "初級", "中級", "高級", "自訂單字"]
 
-    @Published var selectedTab: Int = 0
+    enum Tab: Int {
+        case study = 0
+        case reinforce = 1
+        case wordBank = 2
+        case alphabet = 3
+        case settings = 4
+    }
+
+    @Published var selectedTab: Int = Tab.study.rawValue
 
     @Published var settings: StudySettings {
         didSet {
@@ -16,6 +24,24 @@ final class LearningStore: ObservableObject {
     @Published private(set) var isVocabularyLoaded: Bool = false
     @Published private(set) var customWords: [VocabWord] = []
     @Published private(set) var progressMap: [String: WordProgress] = [:]
+    @Published private(set) var favoriteWordIDs: Set<String> = []
+    @Published private(set) var dailyActivityDateKey: String = ""
+    @Published private(set) var todayCompletedCount: Int = 0
+    @Published private(set) var streakDays: Int = 0
+    @Published private(set) var lastActiveDateKey: String = ""
+    @Published private(set) var consecutiveCorrectCount: Int = 0
+
+    var theme: AppThemePalette {
+        AppThemePalette.palette(for: settings.appTheme)
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.calendar = Calendar.current
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
 
     // 單字學習（一次一組 N 個，預設 5 個）
     @Published var studyBatch: [VocabWord] = []
@@ -37,6 +63,12 @@ final class LearningStore: ObservableObject {
         let data = storage.loadLearningData()
         self.customWords = data.customWords
         self.progressMap = data.progressByWordID
+        self.favoriteWordIDs = Set(data.favoriteWordIDs)
+        self.dailyActivityDateKey = data.dailyActivityDateKey
+        self.todayCompletedCount = data.todayCompletedCount
+        self.streakDays = data.streakDays
+        self.lastActiveDateKey = data.lastActiveDateKey
+        refreshDailyRollover()
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()
         loadTOPIKDatabaseInBackground()
@@ -177,6 +209,7 @@ final class LearningStore: ObservableObject {
         prog.hasLearnedInStudy = true
         prog.lastPracticedAt = Date()
         progressMap[word.id.uuidString] = prog
+        recordDailyPracticeActivity()
         persist()
 
         if studyBatchIndex + 1 < studyBatch.count {
@@ -209,8 +242,8 @@ final class LearningStore: ObservableObject {
         reinforceQueue = words.shuffled()
         reinforceIndex = 0
         isBatchDrillFinished = false
-        reinforceScopeLabel = "本組 \(words.count) 詞特訓"
-        selectedTab = 2
+        reinforceScopeLabel = "本組 \(words.count) 詞練習"
+        selectedTab = Tab.reinforce.rawValue
     }
 
     func rebuildReinforceQueue() {
@@ -348,6 +381,12 @@ final class LearningStore: ObservableObject {
 
         progressMap[word.id.uuidString] = prog
         sessionReviewedCount += 1
+        if rating == .good || rating == .easy {
+            consecutiveCorrectCount += 1
+        } else if rating == .again {
+            consecutiveCorrectCount = 0
+        }
+        recordDailyPracticeActivity()
         persist()
 
         if rating == .again && reinforceQueue.count > 1 {
@@ -405,6 +444,7 @@ final class LearningStore: ObservableObject {
     func deleteCustomWord(_ word: VocabWord) {
         customWords.removeAll { $0.id == word.id }
         progressMap.removeValue(forKey: word.id.uuidString)
+        favoriteWordIDs.remove(word.id.uuidString)
         persist()
         loadNextStudyBatch(prioritizeUnlearned: true)
         if !isPracticingFocusedBatch {
@@ -456,8 +496,161 @@ final class LearningStore: ObservableObject {
         customWords.map { "\($0.korean),\($0.meaning),\($0.romanization),\($0.category)" }.joined(separator: "\n")
     }
 
+    // MARK: - 4. 收藏最愛與隨身聽播放清單建立
+
+    var favoriteCount: Int {
+        favoriteWordIDs.count
+    }
+
+    func isFavorite(_ word: VocabWord) -> Bool {
+        favoriteWordIDs.contains(word.id.uuidString)
+    }
+
+    func toggleFavorite(_ word: VocabWord) {
+        let key = word.id.uuidString
+        if favoriteWordIDs.contains(key) {
+            favoriteWordIDs.remove(key)
+        } else {
+            favoriteWordIDs.insert(key)
+        }
+        persist()
+    }
+
+    func audioBookCategories(forLevels selectedLevels: [String]) -> [String] {
+        let levelPool = wordsForSelectedLevels(selectedLevels)
+        var seen = Set<String>()
+        var ordered = ["全部"]
+        for word in levelPool {
+            if seen.insert(word.category).inserted {
+                ordered.append(word.category)
+            }
+        }
+        return ordered
+    }
+
+    func wordsForSelectedLevels(_ selectedLevels: [String]) -> [VocabWord] {
+        if selectedLevels.isEmpty || selectedLevels.contains("全部") {
+            return allWords
+        }
+        let allowed = Set(selectedLevels)
+        return allWords.filter { allowed.contains($0.level) }
+    }
+
+    func buildAudioBookPool(
+        selectedLevels: [String],
+        selectedCategory: String,
+        studyFilter: AudioBookStudyFilter,
+        onlyWithExample: Bool,
+        sortOrder: AudioBookSortOrder
+    ) -> [VocabWord] {
+        var pool = wordsForSelectedLevels(selectedLevels)
+
+        if selectedCategory != "全部" {
+            pool = pool.filter { $0.category == selectedCategory }
+        }
+
+        if onlyWithExample {
+            pool = pool.filter { !$0.exampleKorean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+
+        switch studyFilter {
+        case .all:
+            break
+        case .favorites:
+            pool = pool.filter { isFavorite($0) }
+        case .wrongOrWeak:
+            let flagged = pool.filter {
+                let p = progress(for: $0)
+                return p.wrongCount > 0 || (p.hasLearnedInStudy && p.repetitions == 0)
+            }
+            pool = flagged
+        case .dueToday:
+            pool = pool.filter {
+                let p = progress(for: $0)
+                return p.hasLearnedInStudy && p.isDue
+            }
+        case .unlearned:
+            pool = pool.filter { !progress(for: $0).hasLearnedInStudy }
+        case .learning:
+            pool = pool.filter {
+                let p = progress(for: $0)
+                return p.hasLearnedInStudy && p.intervalDays < 14
+            }
+        }
+
+        switch sortOrder {
+        case .original:
+            break
+        case .shuffled:
+            pool.shuffle()
+        case .wrongCountDesc:
+            pool.sort { lhs, rhs in
+                let pl = progress(for: lhs)
+                let pr = progress(for: rhs)
+                if pl.wrongCount != pr.wrongCount {
+                    return pl.wrongCount > pr.wrongCount
+                }
+                return pl.repetitions < pr.repetitions
+            }
+        }
+
+        return pool
+    }
+
+    func sliceIntoEpisodes(_ words: [VocabWord], episodeSize: Int) -> [[VocabWord]] {
+        guard !words.isEmpty else { return [] }
+        guard episodeSize > 0, words.count > episodeSize else { return [words] }
+        var episodes: [[VocabWord]] = []
+        episodes.reserveCapacity((words.count + episodeSize - 1) / episodeSize)
+        var start = 0
+        while start < words.count {
+            let end = min(start + episodeSize, words.count)
+            episodes.append(Array(words[start..<end]))
+            start = end
+        }
+        return episodes
+    }
+
+    func refreshDailyRollover() {
+        let today = Self.dayFormatter.string(from: Date())
+        let yesterdayDate = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+        let yesterday = Self.dayFormatter.string(from: yesterdayDate)
+
+        if dailyActivityDateKey != today {
+            dailyActivityDateKey = today
+            todayCompletedCount = 0
+            if !lastActiveDateKey.isEmpty && lastActiveDateKey != today && lastActiveDateKey != yesterday {
+                streakDays = 0
+            }
+        }
+    }
+
+    private func recordDailyPracticeActivity() {
+        refreshDailyRollover()
+        let today = Self.dayFormatter.string(from: Date())
+        let yesterdayDate = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
+        let yesterday = Self.dayFormatter.string(from: yesterdayDate)
+
+        todayCompletedCount += 1
+        if lastActiveDateKey != today {
+            streakDays = (lastActiveDateKey == yesterday) ? (streakDays + 1) : 1
+            lastActiveDateKey = today
+        }
+        if todayCompletedCount == settings.dailyGoalTarget {
+            AppHaptics.success()
+        }
+    }
+
     func exportFullBackupJSON() -> String? {
-        let payload = PersistedLearningData(customWords: customWords, progressByWordID: progressMap)
+        let payload = PersistedLearningData(
+            customWords: customWords,
+            progressByWordID: progressMap,
+            favoriteWordIDs: Array(favoriteWordIDs),
+            dailyActivityDateKey: dailyActivityDateKey,
+            todayCompletedCount: todayCompletedCount,
+            streakDays: streakDays,
+            lastActiveDateKey: lastActiveDateKey
+        )
         return storage.exportFullBackupJSON(settings: settings, learningData: payload)
     }
 
@@ -468,6 +661,12 @@ final class LearningStore: ObservableObject {
         settings = backup.settings
         customWords = backup.learningData.customWords
         progressMap = backup.learningData.progressByWordID
+        favoriteWordIDs = Set(backup.learningData.favoriteWordIDs)
+        dailyActivityDateKey = backup.learningData.dailyActivityDateKey
+        todayCompletedCount = backup.learningData.todayCompletedCount
+        streakDays = backup.learningData.streakDays
+        lastActiveDateKey = backup.learningData.lastActiveDateKey
+        refreshDailyRollover()
         persist()
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()
@@ -477,13 +676,25 @@ final class LearningStore: ObservableObject {
     func resetAllProgress() {
         progressMap.removeAll()
         sessionReviewedCount = 0
+        consecutiveCorrectCount = 0
+        todayCompletedCount = 0
+        streakDays = 0
+        lastActiveDateKey = ""
         persist()
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()
     }
 
     private func persist() {
-        let payload = PersistedLearningData(customWords: customWords, progressByWordID: progressMap)
+        let payload = PersistedLearningData(
+            customWords: customWords,
+            progressByWordID: progressMap,
+            favoriteWordIDs: Array(favoriteWordIDs),
+            dailyActivityDateKey: dailyActivityDateKey,
+            todayCompletedCount: todayCompletedCount,
+            streakDays: streakDays,
+            lastActiveDateKey: lastActiveDateKey
+        )
         storage.saveLearningData(payload)
     }
 }

@@ -50,3 +50,5 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         NSMicrophoneUsageDescription: "用於錄製您的韓文朗讀音訊，以進行離線發音比對與自錄回放。"
         NSSpeechRecognitionUsageDescription: "用於在裝置端離線辨識您的韓文朗讀並計算正確度。"
+        UIBackgroundModes:
+          - audio

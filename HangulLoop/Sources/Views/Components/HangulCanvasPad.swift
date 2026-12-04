@@ -5,33 +5,40 @@ struct HangulCanvasPad: View {
     let strokeGuide: String
     let onSpeak: () -> Void
 
+    @EnvironmentObject private var store: LearningStore
     @State private var completedStrokes: [[CGPoint]] = []
     @State private var activeStroke: [CGPoint] = []
     @State private var showTemplate = true
 
     var body: some View {
+        let th = store.theme
+
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("手寫練習區", systemImage: "pencil.tip.crop.circle")
+                GoogleIconLabel(title: "手寫練習區", icon: "gicon_edit", size: 16)
                     .font(.subheadline.weight(.semibold))
+                    .foregroundColor(th.textPrimary)
                 Spacer()
                 Toggle("臨摹底字", isOn: $showTemplate)
                     .labelsHidden()
                 Text(showTemplate ? "描紅" : "默寫")
                     .font(.caption.weight(.medium))
-                    .foregroundColor(showTemplate ? .secondary : .accentColor)
+                    .foregroundColor(showTemplate ? th.textSecondary : th.primary)
             }
 
             Text("筆順提示：\(strokeGuide)")
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(th.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             ZStack {
                 RoundedRectangle(cornerRadius: 14)
-                    .fill(Color(.tertiarySystemBackground))
+                    .fill(th.cardAlt)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14)
+                            .stroke(th.border, lineWidth: 1)
+                    )
 
-                // 十字輔助參考線
                 GeometryReader { geo in
                     Path { path in
                         let w = geo.size.width
@@ -42,28 +49,27 @@ struct HangulCanvasPad: View {
                         path.addLine(to: CGPoint(x: w - 12, y: h / 2))
                     }
                     .stroke(style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
-                    .foregroundColor(Color.secondary.opacity(0.35))
+                    .foregroundColor(th.textSecondary.opacity(0.32))
                 }
 
                 if showTemplate {
                     Text(character)
                         .font(.system(size: 132, weight: .regular))
-                        .foregroundColor(Color.secondary.opacity(0.22))
+                        .foregroundColor(th.textSecondary.opacity(0.22))
                         .allowsHitTesting(false)
                 }
 
-                // 已完成的筆畫與正在畫的筆畫
                 ZStack {
                     ForEach(Array(completedStrokes.enumerated()), id: \.offset) { _, stroke in
                         strokePath(points: stroke)
-                            .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                            .stroke(th.primary, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
                     }
                     strokePath(points: activeStroke)
-                        .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                        .stroke(th.primary, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
                 }
                 .allowsHitTesting(false)
             }
-            .frame(height: 210)
+            .frame(height: 204)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
@@ -84,35 +90,46 @@ struct HangulCanvasPad: View {
                         completedStrokes.removeLast()
                     }
                 } label: {
-                    Label("退回一筆", systemImage: "arrow.uturn.backward")
+                    GoogleIconLabel(title: "退回一筆", icon: "gicon_undo", size: 15)
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
+                        .background(th.card)
+                        .foregroundColor(completedStrokes.isEmpty ? th.textSecondary.opacity(0.45) : th.textPrimary)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.border, lineWidth: 1))
+                        .cornerRadius(10)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(completedStrokes.isEmpty)
 
                 Button {
                     completedStrokes.removeAll()
                     activeStroke = []
                 } label: {
-                    Label("清除重寫", systemImage: "trash")
+                    GoogleIconLabel(title: "清除重寫", icon: "gicon_delete", size: 15)
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
+                        .background(th.card)
+                        .foregroundColor((completedStrokes.isEmpty && activeStroke.isEmpty) ? th.textSecondary.opacity(0.45) : th.textPrimary)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.border, lineWidth: 1))
+                        .cornerRadius(10)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
                 .disabled(completedStrokes.isEmpty && activeStroke.isEmpty)
 
                 Button {
                     onSpeak()
                 } label: {
-                    Label("聽發音", systemImage: "speaker.wave.2.fill")
+                    GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 15)
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .padding(.vertical, 9)
+                        .background(th.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(10)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
             }
         }
         .onChange(of: character) { _ in

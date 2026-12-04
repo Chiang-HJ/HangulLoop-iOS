@@ -11,12 +11,14 @@ struct SupertonicSettingsSection: View {
     var body: some View {
         Section {
             HStack(spacing: 12) {
-                Image(systemName: modelManager.isModelReady ? "waveform.circle.fill" : "arrow.down.circle.fill")
-                    .font(.title2)
-                    .foregroundColor(modelManager.isModelReady ? .green : .accentColor)
+                GoogleIcon(
+                    name: modelManager.isModelReady ? "gicon_graphic_eq" : "gicon_cloud_download",
+                    size: 26,
+                    color: modelManager.isModelReady ? store.theme.success : store.theme.primary
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(modelManager.isModelReady ? "Supertonic 2 自然真人語音已就緒" : "Supertonic 2 真人語音包（離線）")
+                    Text(modelManager.isModelReady ? "Supertonic 2 離線語音已就緒" : "Supertonic 2 離線語音包")
                         .font(.subheadline.weight(.semibold))
 
                     if modelManager.isDownloading {
@@ -28,7 +30,7 @@ struct SupertonicSettingsSection: View {
                             .font(.caption)
                             .foregroundColor(.secondary)
                     } else {
-                        Text("約 264 MB（含 M1 自然男聲 / F1 清晰女聲），下載一次即永久離線使用")
+                        Text("約 264 MB（含 M1 男聲 / F1 女聲），下載一次後離線使用")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
@@ -59,7 +61,7 @@ struct SupertonicSettingsSection: View {
                 Button {
                     modelManager.startDownload()
                 } label: {
-                    Label("一鍵下載 M1 / F1 自然語音包（建議 Wi-Fi）", systemImage: "icloud.and.arrow.down")
+                    GoogleIconLabel(title: "下載 M1 / F1 離線語音包（建議 Wi-Fi）", icon: "gicon_cloud_download", size: 18)
                         .font(.subheadline.weight(.semibold))
                 }
             }
@@ -98,7 +100,7 @@ struct SupertonicSettingsSection: View {
                 speech.speak("안녕하세요, 만나서 반가워요.", rate: store.settings.ttsRate)
             } label: {
                 HStack {
-                    Label("試聽目前語音設定（안녕하세요）", systemImage: "play.circle")
+                    GoogleIconLabel(title: "試聽目前語音（안녕하세요）", icon: "gicon_play_circle", size: 18)
                     Spacer()
                     if supertonicPlayer.isSynthesizing {
                         ProgressView()
@@ -111,13 +113,13 @@ struct SupertonicSettingsSection: View {
                 Button {
                     modelManager.clearAudioCache()
                 } label: {
-                    Label("清除已快取的朗讀音訊", systemImage: "sparkles")
+                    GoogleIconLabel(title: "清除快取音訊", icon: "gicon_auto_awesome", size: 17)
                 }
 
                 Button(role: .destructive) {
                     showDeleteConfirm = true
                 } label: {
-                    Label("刪除已下載語音模型（釋放空間）", systemImage: "trash")
+                    GoogleIconLabel(title: "移除語音模型（釋放空間）", icon: "gicon_delete", size: 17)
                 }
             }
         } header: {
@@ -149,25 +151,24 @@ struct SupertonicDownloadBanner: View {
 
     var body: some View {
         if !modelManager.isModelReady && !isDismissed {
+            let th = store.theme
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "waveform.and.mic")
-                        .font(.title3)
-                        .foregroundColor(.accentColor)
+                    GoogleIcon(name: "gicon_graphic_eq", size: 22, color: th.primary)
 
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(modelManager.isDownloading ? "正在下載 Supertonic 2 (M1/F1) 離線語音…" : "可下載 M1 真人男聲，取代生硬系統語音")
+                        Text(modelManager.isDownloading ? "正在下載 Supertonic 2 離線語音" : "可下載 M1 離線韓語語音包")
                             .font(.caption.weight(.semibold))
-                            .foregroundColor(.primary)
+                            .foregroundColor(th.textPrimary)
 
                         if modelManager.isDownloading {
                             Text("\(modelManager.currentFileLabel) · \(Int(modelManager.progress * 100))%")
                                 .font(.caption2.monospaced())
-                                .foregroundColor(.secondary)
+                                .foregroundColor(th.textSecondary)
                         } else {
-                            Text("約 264 MB（一次下載後全字庫 100% 離線發音）")
+                            Text("約 264 MB（下載一次即可離線發音）")
                                 .font(.caption2)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(th.textSecondary)
                         }
                     }
 
@@ -177,9 +178,7 @@ struct SupertonicDownloadBanner: View {
                         Button {
                             isDismissed = true
                         } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption2.weight(.bold))
-                                .foregroundColor(.secondary)
+                            GoogleIcon(name: "gicon_close", size: 16, color: th.textSecondary)
                                 .padding(4)
                         }
                         .buttonStyle(.plain)
@@ -189,26 +188,27 @@ struct SupertonicDownloadBanner: View {
                 if modelManager.isDownloading {
                     HStack(spacing: 8) {
                         ProgressView(value: modelManager.progress)
-                            .tint(.accentColor)
+                            .tint(th.primary)
                         Button("取消") {
                             modelManager.cancelDownload()
                         }
                         .font(.caption2.weight(.semibold))
-                        .foregroundColor(.red)
+                        .foregroundColor(th.danger)
                     }
                 } else {
                     HStack(spacing: 8) {
                         Button {
                             modelManager.startDownload()
                         } label: {
-                            Label("Wi-Fi 一鍵下載 (M1)", systemImage: "arrow.down.circle.fill")
+                            GoogleIconLabel(title: "Wi-Fi 下載 (M1)", icon: "gicon_cloud_download", size: 14)
                                 .font(.caption.weight(.semibold))
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(th.primary)
                         .controlSize(.small)
 
-                        Button("前往語音設定") {
-                            store.selectedTab = 4
+                        Button("前往設定") {
+                            store.selectedTab = LearningStore.Tab.settings.rawValue
                         }
                         .font(.caption.weight(.medium))
                         .buttonStyle(.bordered)
@@ -219,14 +219,14 @@ struct SupertonicDownloadBanner: View {
                 if let err = modelManager.errorMessage {
                     Text(err)
                         .font(.caption2)
-                        .foregroundColor(.red)
+                        .foregroundColor(th.danger)
                 }
             }
             .padding(10)
-            .background(Color.accentColor.opacity(0.08))
+            .background(th.card)
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color.accentColor.opacity(0.22), lineWidth: 1)
+                    .stroke(th.border, lineWidth: 1)
             )
             .cornerRadius(12)
         }

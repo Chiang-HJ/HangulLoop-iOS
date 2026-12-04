@@ -154,10 +154,42 @@ enum ReinforcePoolMode: String, CaseIterable, Identifiable, Codable {
     var id: String { rawValue }
 }
 
+enum AudioBookNarrationMode: String, CaseIterable, Identifiable, Codable {
+    case standardMemory = "標準記憶（韓→中→韓）"
+    case thinkAndRecall = "思考回想（韓→留白→中）"
+    case fullWithExample = "完整例句（字＋例句雙語）"
+
+    var id: String { rawValue }
+}
+
+enum AudioBookStudyFilter: String, CaseIterable, Identifiable, Codable {
+    case all = "全部單字"
+    case favorites = "我的收藏"
+    case wrongOrWeak = "錯題／易忘字"
+    case dueToday = "今日到期複習"
+    case unlearned = "未學過新字"
+    case learning = "學習中（未熟記）"
+
+    var id: String { rawValue }
+}
+
+enum AudioBookSortOrder: String, CaseIterable, Identifiable, Codable {
+    case original = "詞庫順序"
+    case shuffled = "隨機洗牌"
+    case wrongCountDesc = "錯題次數優先"
+
+    var id: String { rawValue }
+}
+
 struct StudySettings: Codable, Equatable {
+    var appTheme: AppThemeKind = .hanjiCream
+    var dailyGoalTarget: Int = 15
+    var autoPlayOnStudyCardAdvance: Bool = false
     var studyBatchSize: Int = 5
     var ttsRate: Float = 0.48
     var preferredVoiceIdentifier: String = ""
+    var chineseTTSRate: Float = 0.50
+    var preferredChineseVoiceIdentifier: String = ""
     var preferSupertonicTTS: Bool = true
     var supertonicVoiceStyle: String = "M1"
     var supertonicSpeed: Float = 1.00
@@ -169,13 +201,32 @@ struct StudySettings: Codable, Equatable {
     var selectedCategory: String = "全部"
     var quietSelfCheckMode: Bool = false
 
+    // 單字隨身聽持久化設定
+    var audioBookNarrationMode: AudioBookNarrationMode = .standardMemory
+    var audioBookKoreanRepeat: Int = 1
+    var audioBookThinkPauseSeconds: Double = 2.0
+    var audioBookWordGapSeconds: Double = 1.0
+    var audioBookSelectedLevels: [String] = ["初級"]
+    var audioBookSelectedCategory: String = "全部"
+    var audioBookStudyFilter: AudioBookStudyFilter = .all
+    var audioBookOnlyWithExample: Bool = false
+    var audioBookSortOrder: AudioBookSortOrder = .original
+    var audioBookEpisodeSize: Int = 30
+    var audioBookEpisodeIndex: Int = 0
+    var audioBookLoopEpisode: Bool = true
+
     init() {}
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        appTheme = try c.decodeIfPresent(AppThemeKind.self, forKey: .appTheme) ?? .hanjiCream
+        dailyGoalTarget = try c.decodeIfPresent(Int.self, forKey: .dailyGoalTarget) ?? 15
+        autoPlayOnStudyCardAdvance = try c.decodeIfPresent(Bool.self, forKey: .autoPlayOnStudyCardAdvance) ?? false
         studyBatchSize = try c.decodeIfPresent(Int.self, forKey: .studyBatchSize) ?? 5
         ttsRate = try c.decodeIfPresent(Float.self, forKey: .ttsRate) ?? 0.48
         preferredVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredVoiceIdentifier) ?? ""
+        chineseTTSRate = try c.decodeIfPresent(Float.self, forKey: .chineseTTSRate) ?? 0.50
+        preferredChineseVoiceIdentifier = try c.decodeIfPresent(String.self, forKey: .preferredChineseVoiceIdentifier) ?? ""
         preferSupertonicTTS = try c.decodeIfPresent(Bool.self, forKey: .preferSupertonicTTS) ?? true
         supertonicVoiceStyle = try c.decodeIfPresent(String.self, forKey: .supertonicVoiceStyle) ?? "M1"
         supertonicSpeed = try c.decodeIfPresent(Float.self, forKey: .supertonicSpeed) ?? 1.00
@@ -186,6 +237,19 @@ struct StudySettings: Codable, Equatable {
         selectedLevel = try c.decodeIfPresent(String.self, forKey: .selectedLevel) ?? "入門精選"
         selectedCategory = try c.decodeIfPresent(String.self, forKey: .selectedCategory) ?? "全部"
         quietSelfCheckMode = try c.decodeIfPresent(Bool.self, forKey: .quietSelfCheckMode) ?? false
+
+        audioBookNarrationMode = try c.decodeIfPresent(AudioBookNarrationMode.self, forKey: .audioBookNarrationMode) ?? .standardMemory
+        audioBookKoreanRepeat = try c.decodeIfPresent(Int.self, forKey: .audioBookKoreanRepeat) ?? 1
+        audioBookThinkPauseSeconds = try c.decodeIfPresent(Double.self, forKey: .audioBookThinkPauseSeconds) ?? 2.0
+        audioBookWordGapSeconds = try c.decodeIfPresent(Double.self, forKey: .audioBookWordGapSeconds) ?? 1.0
+        audioBookSelectedLevels = try c.decodeIfPresent([String].self, forKey: .audioBookSelectedLevels) ?? ["初級"]
+        audioBookSelectedCategory = try c.decodeIfPresent(String.self, forKey: .audioBookSelectedCategory) ?? "全部"
+        audioBookStudyFilter = try c.decodeIfPresent(AudioBookStudyFilter.self, forKey: .audioBookStudyFilter) ?? .all
+        audioBookOnlyWithExample = try c.decodeIfPresent(Bool.self, forKey: .audioBookOnlyWithExample) ?? false
+        audioBookSortOrder = try c.decodeIfPresent(AudioBookSortOrder.self, forKey: .audioBookSortOrder) ?? .original
+        audioBookEpisodeSize = try c.decodeIfPresent(Int.self, forKey: .audioBookEpisodeSize) ?? 30
+        audioBookEpisodeIndex = try c.decodeIfPresent(Int.self, forKey: .audioBookEpisodeIndex) ?? 0
+        audioBookLoopEpisode = try c.decodeIfPresent(Bool.self, forKey: .audioBookLoopEpisode) ?? true
     }
 }
 

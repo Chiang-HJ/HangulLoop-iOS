@@ -30,27 +30,33 @@ struct AlphabetView: View {
     @State private var quizCorrect: Int = 0
 
     var body: some View {
-        NavigationView {
-            VStack(spacing: 0) {
-                Picker("學習模式", selection: $section) {
-                    ForEach(AlphabetTabSection.allCases) { item in
-                        Text(item.rawValue).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
+        let th = store.theme
 
-                ScrollView {
-                    switch section {
-                    case .chart:
-                        chartContent
-                    case .builder:
-                        builderContent
-                    case .rules:
-                        rulesContent
-                    case .quiz:
-                        quizContent
+        NavigationView {
+            ZStack {
+                th.background.ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    Picker("學習模式", selection: $section) {
+                        ForEach(AlphabetTabSection.allCases) { item in
+                            Text(item.rawValue).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+
+                    ScrollView(showsIndicators: false) {
+                        switch section {
+                        case .chart:
+                            chartContent(theme: th)
+                        case .builder:
+                            builderContent(theme: th)
+                        case .rules:
+                            rulesContent(theme: th)
+                        case .quiz:
+                            quizContent(theme: th)
+                        }
                     }
                 }
             }
@@ -67,23 +73,23 @@ struct AlphabetView: View {
 
     // MARK: - 1. 40 音與寫字
 
-    private var chartContent: some View {
+    private func chartContent(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            SupertonicDownloadBanner()
-                .padding(.horizontal)
-
-            selectedLetterCard
+            selectedLetterCard(theme: th)
 
             ForEach(HangulLetterCategory.allCases) { category in
                 let items = HangulAlphabetData.allLetters.filter { $0.category == category }
                 VStack(alignment: .leading, spacing: 8) {
                     Text(category.rawValue)
                         .font(.headline)
+                        .foregroundColor(th.textPrimary)
                         .padding(.horizontal)
 
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
                         ForEach(items) { letter in
+                            let isSelected = selectedLetter.id == letter.id
                             Button {
+                                AppHaptics.selection()
                                 selectedLetter = letter
                                 speech.speak(letter.sampleSyllable, rate: store.settings.ttsRate)
                             } label: {
@@ -97,9 +103,17 @@ struct AlphabetView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .background(selectedLetter.id == letter.id ? Color.accentColor : Color(.secondarySystemBackground))
-                                .foregroundColor(selectedLetter.id == letter.id ? .white : .primary)
-                                .cornerRadius(10)
+                                .background(isSelected ? th.primary : th.card)
+                                .foregroundColor(isSelected ? .white : th.textPrimary)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(isSelected ? th.primary : th.border, lineWidth: 1)
+                                )
+                                .cornerRadius(12)
+                                .shadow(
+                                    color: Color.black.opacity(th.preferredColorScheme == .dark ? 0.16 : 0.04),
+                                    radius: 2, x: 0, y: 2
+                                )
                             }
                             .buttonStyle(.plain)
                         }
@@ -111,26 +125,27 @@ struct AlphabetView: View {
         .padding(.vertical, 12)
     }
 
-    private var selectedLetterCard: some View {
+    private func selectedLetterCard(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Button {
+                    AppHaptics.lightTap()
                     speech.speak(selectedLetter.sampleSyllable, rate: store.settings.ttsRate)
                 } label: {
-                    VStack(spacing: 2) {
+                    VStack(spacing: 3) {
                         Text(selectedLetter.symbol)
                             .font(.system(size: 46, weight: .bold))
-                            .foregroundColor(.primary)
-                        HStack(spacing: 3) {
-                            Image(systemName: "speaker.wave.2.fill")
+                            .foregroundColor(th.textPrimary)
+                        HStack(spacing: 4) {
+                            GoogleIcon(name: "gicon_volume_up", size: 13, color: th.primary)
                             Text(selectedLetter.sampleSyllable)
                         }
                         .font(.caption2.weight(.semibold))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(th.primary)
                     }
-                    .frame(width: 86, height: 86)
-                    .background(Color(.tertiarySystemBackground))
-                    .cornerRadius(12)
+                    .frame(width: 88, height: 88)
+                    .background(th.cardAlt)
+                    .cornerRadius(14)
                 }
                 .buttonStyle(.plain)
 
@@ -138,15 +153,17 @@ struct AlphabetView: View {
                     HStack(spacing: 8) {
                         Text(selectedLetter.letterName)
                             .font(.headline)
+                            .foregroundColor(th.textPrimary)
                         Text("[\(selectedLetter.romanization)]")
                             .font(.subheadline.monospaced())
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(th.primary)
                     }
                     Text(selectedLetter.structureTip)
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(th.textSecondary)
                     Text(selectedLetter.mandarinTip)
                         .font(.subheadline)
+                        .foregroundColor(th.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -164,10 +181,15 @@ struct AlphabetView: View {
                 Button {
                     moveSelectedLetter(offset: -1)
                 } label: {
-                    Label("上一個", systemImage: "chevron.left")
+                    GoogleIconLabel(title: "上一個", icon: "gicon_chevron_left", size: 15)
                         .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(th.cardAlt)
+                        .foregroundColor(th.textPrimary)
+                        .cornerRadius(8)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
 
                 Spacer()
 
@@ -176,16 +198,22 @@ struct AlphabetView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text("下一個")
-                        Image(systemName: "chevron.right")
+                        GoogleIcon(name: "gicon_chevron_right", size: 15)
                     }
                     .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(th.cardAlt)
+                    .foregroundColor(th.textPrimary)
+                    .cornerRadius(8)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
             }
         }
         .padding(14)
-        .background(Color(.secondarySystemBackground))
-        .cornerRadius(14)
+        .background(th.card)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+        .cornerRadius(16)
         .padding(.horizontal)
     }
 
@@ -217,7 +245,7 @@ struct AlphabetView: View {
         )
     }
 
-    private var builderContent: some View {
+    private func builderContent(theme th: AppThemePalette) -> some View {
         let allConsonants = HangulAlphabetData.basicConsonants + HangulAlphabetData.doubleConsonants
         let allVowels = HangulAlphabetData.basicVowels + HangulAlphabetData.compoundVowels
 
@@ -230,8 +258,8 @@ struct AlphabetView: View {
                         Text(composedSyllable)
                             .font(.system(size: 64, weight: .bold))
                             .frame(width: 112, height: 112)
-                            .background(Color.accentColor.opacity(0.14))
-                            .foregroundColor(.accentColor)
+                            .background(th.primary.opacity(0.14))
+                            .foregroundColor(th.primary)
                             .cornerRadius(18)
                     }
                     .buttonStyle(.plain)
@@ -239,15 +267,16 @@ struct AlphabetView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("組合讀音：[\(composedRomanization)]")
                             .font(.headline.monospaced())
+                            .foregroundColor(th.textPrimary)
                         let initSym = HangulAnalyzer.choseong[builderInitialIndex]
                         let medSym = HangulAnalyzer.jungseong[builderMedialIndex]
                         let endLabel = HangulAlphabetData.batchimOptions[builderBatchimOptionIndex].label
                         Text("初聲 \(initSym) ＋ 中聲 \(medSym) ＋ \(endLabel)")
                             .font(.subheadline)
-                            .foregroundColor(.secondary)
-                        Text("點擊左側方塊字即可聽發音")
+                            .foregroundColor(th.textSecondary)
+                        Text("點擊左側方塊字可聽發音")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(th.textSecondary)
                     }
                     Spacer()
                 }
@@ -255,16 +284,19 @@ struct AlphabetView: View {
                 SpeechCheckPanel(targetText: composedSyllable)
             }
             .padding(14)
-            .background(Color(.secondarySystemBackground))
-            .cornerRadius(14)
+            .background(th.card)
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+            .cornerRadius(16)
             .padding(.horizontal)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("1. 選初聲子音")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundColor(th.textPrimary)
                     .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
                     ForEach(allConsonants.sorted(by: { $0.jamoIndex < $1.jamoIndex })) { item in
+                        let isSel = builderInitialIndex == item.jamoIndex
                         Button {
                             builderInitialIndex = item.jamoIndex
                             speech.speak(composedSyllable, rate: store.settings.ttsRate)
@@ -273,8 +305,9 @@ struct AlphabetView: View {
                                 .font(.title3.weight(.bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(builderInitialIndex == item.jamoIndex ? Color.accentColor : Color(.secondarySystemBackground))
-                                .foregroundColor(builderInitialIndex == item.jamoIndex ? .white : .primary)
+                                .background(isSel ? th.primary : th.card)
+                                .foregroundColor(isSel ? .white : th.textPrimary)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? th.primary : th.border, lineWidth: 1))
                                 .cornerRadius(8)
                         }
                         .buttonStyle(.plain)
@@ -286,9 +319,11 @@ struct AlphabetView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("2. 選中聲母音")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundColor(th.textPrimary)
                     .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
                     ForEach(allVowels.sorted(by: { $0.jamoIndex < $1.jamoIndex })) { item in
+                        let isSel = builderMedialIndex == item.jamoIndex
                         Button {
                             builderMedialIndex = item.jamoIndex
                             speech.speak(composedSyllable, rate: store.settings.ttsRate)
@@ -297,8 +332,9 @@ struct AlphabetView: View {
                                 .font(.title3.weight(.bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(builderMedialIndex == item.jamoIndex ? Color.accentColor : Color(.secondarySystemBackground))
-                                .foregroundColor(builderMedialIndex == item.jamoIndex ? .white : .primary)
+                                .background(isSel ? th.primary : th.card)
+                                .foregroundColor(isSel ? .white : th.textPrimary)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? th.primary : th.border, lineWidth: 1))
                                 .cornerRadius(8)
                         }
                         .buttonStyle(.plain)
@@ -310,9 +346,11 @@ struct AlphabetView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("3. 選尾音收音 (받침)")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundColor(th.textPrimary)
                     .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 6)], spacing: 6) {
                     ForEach(Array(HangulAlphabetData.batchimOptions.enumerated()), id: \.offset) { idx, option in
+                        let isSel = builderBatchimOptionIndex == idx
                         Button {
                             builderBatchimOptionIndex = idx
                             speech.speak(composedSyllable, rate: store.settings.ttsRate)
@@ -321,8 +359,9 @@ struct AlphabetView: View {
                                 .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(builderBatchimOptionIndex == idx ? Color.accentColor : Color(.secondarySystemBackground))
-                                .foregroundColor(builderBatchimOptionIndex == idx ? .white : .primary)
+                                .background(isSel ? th.primary : th.card)
+                                .foregroundColor(isSel ? .white : th.textPrimary)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? th.primary : th.border, lineWidth: 1))
                                 .cornerRadius(8)
                         }
                         .buttonStyle(.plain)
@@ -336,48 +375,58 @@ struct AlphabetView: View {
 
     // MARK: - 3. 收音與變音規則
 
-    private var rulesContent: some View {
+    private func rulesContent(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("必懂 3 大變音規則（背單字前的關鍵橋樑）")
+            Text("常見變音規則")
                 .font(.headline)
+                .foregroundColor(th.textPrimary)
                 .padding(.horizontal)
 
             ForEach(HangulAlphabetData.soundChangeRules) { rule in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(rule.title)
                         .font(.subheadline.weight(.bold))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(th.primary)
                     Text(rule.ruleSummary)
                         .font(.subheadline)
+                        .foregroundColor(th.textPrimary)
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("拼寫：\(rule.exampleWritten) → 實際唸：\(rule.exampleSpoken)")
+                            Text("拼寫：\(rule.exampleWritten) → 讀音：\(rule.exampleSpoken)")
                                 .font(.caption.weight(.semibold))
+                                .foregroundColor(th.textPrimary)
                             Text(rule.exampleMeaning)
                                 .font(.caption2)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(th.textSecondary)
                         }
                         Spacer()
                         Button {
                             speech.speak(rule.exampleWritten, rate: store.settings.ttsRate)
                         } label: {
-                            Label("聽發音", systemImage: "speaker.wave.2.fill")
+                            GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 14)
                                 .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(th.primary.opacity(0.12))
+                                .foregroundColor(th.primary)
+                                .cornerRadius(8)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(14)
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(12)
+                .background(th.card)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+                .cornerRadius(14)
                 .padding(.horizontal)
             }
 
             Divider()
                 .padding(.horizontal)
 
-            Text("7 大收音（받침）字尾代表音")
+            Text("7 大收音（받침）代表音")
                 .font(.headline)
+                .foregroundColor(th.textPrimary)
                 .padding(.horizontal)
 
             ForEach(HangulAlphabetData.batchimRules) { rule in
@@ -386,30 +435,38 @@ struct AlphabetView: View {
                     HStack {
                         Text(rule.consonants)
                             .font(.headline)
+                            .foregroundColor(th.textPrimary)
                         Spacer()
                         Text("代表音 \(rule.representative)")
                             .font(.subheadline.monospaced().weight(.bold))
-                            .foregroundColor(.accentColor)
+                            .foregroundColor(th.primary)
                     }
                     Text(rule.soundTip)
                         .font(.subheadline)
+                        .foregroundColor(th.textPrimary)
                     HStack {
-                        Text("範例：\(rule.example) ＝ \(rule.exampleMeaning)")
+                        Text("範例：\(rule.example)（\(rule.exampleMeaning)）")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(th.textSecondary)
                         Spacer()
                         Button {
                             speech.speak(wordOnly, rate: store.settings.ttsRate)
                         } label: {
-                            Label("聽示範", systemImage: "speaker.wave.2.fill")
+                            GoogleIconLabel(title: "聽示範", icon: "gicon_volume_up", size: 14)
                                 .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(th.primary.opacity(0.12))
+                                .foregroundColor(th.primary)
+                                .cornerRadius(8)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(14)
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(12)
+                .background(th.card)
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+                .cornerRadius(14)
                 .padding(.horizontal)
             }
         }
@@ -418,39 +475,45 @@ struct AlphabetView: View {
 
     // MARK: - 4. 聽音辨字測驗
 
-    private var quizContent: some View {
+    private func quizContent(theme th: AppThemePalette) -> some View {
         VStack(spacing: 16) {
             HStack {
                 Text("連對：\(quizStreak)")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundColor(th.textPrimary)
                 Spacer()
                 Text("答對率：\(quizTotal == 0 ? 0 : Int((Double(quizCorrect) / Double(quizTotal) * 100).rounded()))% (\(quizCorrect)/\(quizTotal))")
                     .font(.subheadline)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(th.textSecondary)
             }
             .padding(.horizontal)
 
             VStack(spacing: 12) {
-                Text("聽聲音，選出正確的韓文字母")
+                Text("聽聲音選出對應的韓文字母")
                     .font(.headline)
+                    .foregroundColor(th.textPrimary)
 
                 Button {
                     speech.speak(quizTarget.sampleSyllable, rate: store.settings.ttsRate)
                 } label: {
-                    Label("播放題目發音", systemImage: "speaker.wave.3.fill")
+                    GoogleIconLabel(title: "播放題目發音", icon: "gicon_volume_up", size: 19)
                         .font(.title3.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
+                        .background(th.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(14)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
 
                 Text("分類提示：\(quizTarget.category.shortTitle)")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(th.textSecondary)
             }
             .padding(16)
-            .background(Color(.secondarySystemBackground))
-            .cornerRadius(14)
+            .background(th.card)
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+            .cornerRadius(16)
             .padding(.horizontal)
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
@@ -468,8 +531,9 @@ struct AlphabetView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 20)
-                        .background(quizButtonBackground(option))
-                        .foregroundColor(quizButtonForeground(option))
+                        .background(quizButtonBackground(option, theme: th))
+                        .foregroundColor(quizButtonForeground(option, theme: th))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
                         .cornerRadius(14)
                     }
                     .disabled(quizSelection != nil)
@@ -481,13 +545,13 @@ struct AlphabetView: View {
             if let selected = quizSelection {
                 VStack(spacing: 10) {
                     if selected.id == quizTarget.id {
-                        Text("答對了！\(quizTarget.symbol) [\(quizTarget.romanization)] — \(quizTarget.mandarinTip)")
+                        Text("答對：\(quizTarget.symbol) [\(quizTarget.romanization)] — \(quizTarget.mandarinTip)")
                             .font(.subheadline)
-                            .foregroundColor(.green)
+                            .foregroundColor(th.success)
                     } else {
-                        Text("正確答案是 \(quizTarget.symbol) [\(quizTarget.romanization)] — \(quizTarget.mandarinTip)")
+                        Text("正確答案為 \(quizTarget.symbol) [\(quizTarget.romanization)] — \(quizTarget.mandarinTip)")
                             .font(.subheadline)
-                            .foregroundColor(.red)
+                            .foregroundColor(th.danger)
                     }
 
                     Button {
@@ -496,9 +560,12 @@ struct AlphabetView: View {
                         Text("下一題")
                             .font(.headline)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 12)
+                            .background(th.primary)
+                            .foregroundColor(.white)
+                            .cornerRadius(12)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal)
             }
@@ -512,6 +579,7 @@ struct AlphabetView: View {
         if option.id == quizTarget.id {
             quizCorrect += 1
             quizStreak += 1
+            AppHaptics.lightTap()
         } else {
             quizStreak = 0
         }
@@ -533,25 +601,25 @@ struct AlphabetView: View {
         }
     }
 
-    private func quizButtonBackground(_ option: HangulLetter) -> Color {
+    private func quizButtonBackground(_ option: HangulLetter, theme th: AppThemePalette) -> Color {
         guard let selected = quizSelection else {
-            return Color(.secondarySystemBackground)
+            return th.card
         }
         if option.id == quizTarget.id {
-            return Color.green.opacity(0.22)
+            return th.success.opacity(0.20)
         }
         if option.id == selected.id {
-            return Color.red.opacity(0.22)
+            return th.danger.opacity(0.20)
         }
-        return Color(.secondarySystemBackground)
+        return th.card
     }
 
-    private func quizButtonForeground(_ option: HangulLetter) -> Color {
+    private func quizButtonForeground(_ option: HangulLetter, theme th: AppThemePalette) -> Color {
         guard let selected = quizSelection else {
-            return .primary
+            return th.textPrimary
         }
-        if option.id == quizTarget.id { return .green }
-        if option.id == selected.id { return .red }
-        return .secondary
+        if option.id == quizTarget.id { return th.success }
+        if option.id == selected.id { return th.danger }
+        return th.textSecondary
     }
 }

@@ -52,7 +52,7 @@ private final class SupertonicUnicodeProcessor {
             if (0x1F300...0x1FAFF).contains(v) || (0x2600...0x27BF).contains(v) || (0x1F1E6...0x1F1FF).contains(v) {
                 return false
             }
-            if v == 0x2665 || v == 0x2606 || v == 0x2661 || v == 0x00A9 || v == 0x005C { // ♥ ☆ ♡ © \
+            if v == 0x2665 || v == 0x2606 || v == 0x2661 || v == 0x00A9 || v == 0x005C { // decorative hearts/stars/copyright/backslash
                 return false
             }
             return true
@@ -629,7 +629,7 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
     }
 
     private func loadInitialDefaults() {
-        guard let data = UserDefaults.standard.data(forKey: "hangul_loop_settings_v1"),
+        guard let data = UserDefaults.standard.data(forKey: "hangulloop.study_settings.v1"),
               let saved = try? JSONDecoder().decode(StudySettings.self, from: data) else {
             return
         }

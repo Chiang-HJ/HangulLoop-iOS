@@ -3,6 +3,40 @@ import Foundation
 struct PersistedLearningData: Codable {
     var customWords: [VocabWord]
     var progressByWordID: [String: WordProgress]
+    var favoriteWordIDs: [String]
+    var dailyActivityDateKey: String
+    var todayCompletedCount: Int
+    var streakDays: Int
+    var lastActiveDateKey: String
+
+    init(
+        customWords: [VocabWord] = [],
+        progressByWordID: [String: WordProgress] = [:],
+        favoriteWordIDs: [String] = [],
+        dailyActivityDateKey: String = "",
+        todayCompletedCount: Int = 0,
+        streakDays: Int = 0,
+        lastActiveDateKey: String = ""
+    ) {
+        self.customWords = customWords
+        self.progressByWordID = progressByWordID
+        self.favoriteWordIDs = favoriteWordIDs
+        self.dailyActivityDateKey = dailyActivityDateKey
+        self.todayCompletedCount = todayCompletedCount
+        self.streakDays = streakDays
+        self.lastActiveDateKey = lastActiveDateKey
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        customWords = try c.decodeIfPresent([VocabWord].self, forKey: .customWords) ?? []
+        progressByWordID = try c.decodeIfPresent([String: WordProgress].self, forKey: .progressByWordID) ?? [:]
+        favoriteWordIDs = try c.decodeIfPresent([String].self, forKey: .favoriteWordIDs) ?? []
+        dailyActivityDateKey = try c.decodeIfPresent(String.self, forKey: .dailyActivityDateKey) ?? ""
+        todayCompletedCount = try c.decodeIfPresent(Int.self, forKey: .todayCompletedCount) ?? 0
+        streakDays = try c.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0
+        lastActiveDateKey = try c.decodeIfPresent(String.self, forKey: .lastActiveDateKey) ?? ""
+    }
 }
 
 struct FullBackupPayload: Codable {

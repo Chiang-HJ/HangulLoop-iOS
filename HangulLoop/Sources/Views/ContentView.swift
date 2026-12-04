@@ -1,65 +1,98 @@
 import SwiftUI
+import UIKit
 
 struct ContentView: View {
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
     @EnvironmentObject private var modelManager: SupertonicModelManager
+    @EnvironmentObject private var audioBook: WordAudioBookPlayer
 
     var body: some View {
-        TabView(selection: $store.selectedTab) {
-            AlphabetView()
-                .tabItem {
-                    Label("40音", systemImage: "textformat")
-                }
-                .tag(0)
+        let palette = store.theme
 
+        TabView(selection: $store.selectedTab) {
             WordStudyView()
                 .tabItem {
-                    Label("單字學習", systemImage: "rectangle.stack.fill")
+                    Label("單字練習", image: "gicon_style")
                 }
-                .tag(1)
+                .tag(LearningStore.Tab.study.rawValue)
 
             ReinforceView()
                 .tabItem {
-                    Label("強化記憶", systemImage: "mic.circle.fill")
+                    Label("強化記憶", image: "gicon_mic")
                 }
-                .tag(2)
+                .tag(LearningStore.Tab.reinforce.rawValue)
 
             WordBankView()
                 .tabItem {
-                    Label("單字庫", systemImage: "list.bullet.rectangle")
+                    Label("單字庫", image: "gicon_menu_book")
                 }
-                .tag(3)
+                .tag(LearningStore.Tab.wordBank.rawValue)
+
+            AlphabetView()
+                .tabItem {
+                    Label("40音", image: "gicon_translate")
+                }
+                .tag(LearningStore.Tab.alphabet.rawValue)
 
             SettingsView()
                 .tabItem {
-                    Label("設定", systemImage: "gearshape.fill")
+                    Label("設定", image: "gicon_settings")
                 }
-                .tag(4)
+                .tag(LearningStore.Tab.settings.rawValue)
         }
+        .accentColor(palette.primary)
+        .preferredColorScheme(palette.preferredColorScheme)
         .onAppear {
+            store.refreshDailyRollover()
             syncSpeechSettings()
+            applyUIKitTheme(palette)
             SupertonicPlaybackController.shared.preloadIfReady(modelManager: modelManager)
         }
-        .onChange(of: store.settings.preferredVoiceIdentifier) { _ in
+        .onChange(of: store.settings) { _ in
             syncSpeechSettings()
         }
-        .onChange(of: store.settings.preferSupertonicTTS) { _ in
-            syncSpeechSettings()
+        .onChange(of: store.settings.appTheme) { _ in
+            applyUIKitTheme(store.theme)
         }
-        .onChange(of: store.settings.supertonicVoiceStyle) { _ in
-            syncSpeechSettings()
-        }
-        .onChange(of: store.settings.supertonicSpeed) { _ in
-            syncSpeechSettings()
+        .onChange(of: audioBook.currentEpisodeIndex) { newEp in
+            if store.settings.audioBookEpisodeIndex != newEp {
+                store.settings.audioBookEpisodeIndex = newEp
+            }
         }
     }
 
     private func syncSpeechSettings() {
         speech.preferredVoiceIdentifier = store.settings.preferredVoiceIdentifier
+        speech.preferredChineseVoiceIdentifier = store.settings.preferredChineseVoiceIdentifier
         let controller = SupertonicPlaybackController.shared
         controller.preferSupertonic = store.settings.preferSupertonicTTS
         controller.voiceStyle = store.settings.supertonicVoiceStyle
         controller.speed = store.settings.supertonicSpeed
+        audioBook.applySettings(store.settings)
+    }
+
+    private func applyUIKitTheme(_ palette: AppThemePalette) {
+        let tabAppearance = UITabBarAppearance()
+        tabAppearance.configureWithOpaqueBackground()
+        tabAppearance.backgroundColor = palette.uiCard
+        tabAppearance.shadowColor = palette.uiBorder
+
+        UITabBar.appearance().standardAppearance = tabAppearance
+        if #available(iOS 15.0, *) {
+            UITabBar.appearance().scrollEdgeAppearance = tabAppearance
+        }
+        UITabBar.appearance().tintColor = palette.uiPrimary
+        UITabBar.appearance().unselectedItemTintColor = palette.uiTextSecondary
+
+        let navAppearance = UINavigationBarAppearance()
+        navAppearance.configureWithOpaqueBackground()
+        navAppearance.backgroundColor = palette.uiBackground
+        navAppearance.shadowColor = palette.uiBorder
+        navAppearance.titleTextAttributes = [.foregroundColor: UIColor(palette.textPrimary)]
+
+        UINavigationBar.appearance().standardAppearance = navAppearance
+        UINavigationBar.appearance().scrollEdgeAppearance = navAppearance
+        UINavigationBar.appearance().tintColor = palette.uiPrimary
     }
 }

@@ -19,21 +19,29 @@ struct SpeechCheckPanel: View {
     }
 
     var body: some View {
+        let th = store.theme
+
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 if showStandardButton {
                     Button {
+                        AppHaptics.lightTap()
                         speech.speak(targetText, rate: store.settings.ttsRate)
                     } label: {
-                        Label("聽標準音", systemImage: speech.isSpeaking ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
+                        GoogleIconLabel(title: "聽標準音", icon: "gicon_volume_up", size: 17)
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 11)
+                            .background(th.card)
+                            .foregroundColor(th.textPrimary)
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
+                            .cornerRadius(12)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
                 }
 
                 Button {
+                    AppHaptics.lightTap()
                     if speech.isRecording {
                         speech.stopRecordingAndEvaluate()
                     } else {
@@ -45,16 +53,19 @@ struct SpeechCheckPanel: View {
                         }
                     }
                 } label: {
-                    Label(
-                        speech.isRecording ? "停止並評分" : "朗讀偵測",
-                        systemImage: speech.isRecording ? "stop.circle.fill" : "mic.fill"
+                    GoogleIconLabel(
+                        title: speech.isRecording ? "停止並評分" : "開始朗讀偵測",
+                        icon: speech.isRecording ? "gicon_stop" : "gicon_mic",
+                        size: 18
                     )
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 11)
+                    .background(speech.isRecording ? th.danger : th.primary)
+                    .foregroundColor(.white)
+                    .cornerRadius(12)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(speech.isRecording ? .red : .accentColor)
+                .buttonStyle(.plain)
             }
 
             if speech.isRecording {
@@ -62,21 +73,21 @@ struct SpeechCheckPanel: View {
                     HStack {
                         Text("收音音量")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(th.textSecondary)
                         Spacer()
                         if !speech.liveTranscript.isEmpty {
-                            Text("即時辨識：\(speech.liveTranscript)")
+                            Text("辨識中：\(speech.liveTranscript)")
                                 .font(.caption.weight(.medium))
-                                .foregroundColor(.accentColor)
+                                .foregroundColor(th.primary)
                         }
                     }
 
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(Color(.tertiarySystemFill))
+                                .fill(th.chipBackground)
                             RoundedRectangle(cornerRadius: 4)
-                                .fill(Color.red.opacity(0.85))
+                                .fill(th.danger)
                                 .frame(width: max(8, geo.size.width * CGFloat(speech.micLevel)))
                                 .animation(.linear(duration: 0.08), value: speech.micLevel)
                         }
@@ -88,37 +99,45 @@ struct SpeechCheckPanel: View {
             if let status = speech.statusMessage {
                 Text(status)
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundColor(th.textSecondary)
             }
 
             if let err = speech.errorMessage {
                 Text(err)
                     .font(.caption)
-                    .foregroundColor(.red)
+                    .foregroundColor(th.danger)
             }
 
             if speech.hasOwnRecording {
                 Button {
                     speech.playOwnRecording()
                 } label: {
-                    Label(
-                        speech.isPlayingOwnVoice ? "停止播放錄音" : "重聽自己的發音（對比標準音）",
-                        systemImage: speech.isPlayingOwnVoice ? "stop.fill" : "play.circle"
+                    GoogleIconLabel(
+                        title: speech.isPlayingOwnVoice ? "停止播放錄音" : "重聽自己的錄音",
+                        icon: speech.isPlayingOwnVoice ? "gicon_stop" : "gicon_play",
+                        size: 16
                     )
-                    .font(.caption.weight(.medium))
+                    .font(.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 9)
+                    .background(th.cardAlt)
+                    .foregroundColor(th.textPrimary)
+                    .cornerRadius(10)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
             }
 
-            if let result = speech.lastResult, result.targetText == targetText.trimmingCharacters(in: .whitespacesAndNewlines) {
-                SpeechResultCard(result: result)
+            if let result = speech.lastResult,
+               result.targetText == targetText.trimmingCharacters(in: .whitespacesAndNewlines) {
+                SpeechResultCard(result: result, theme: th)
             }
         }
         .onChange(of: speech.lastResult?.id) { _ in
             if let result = speech.lastResult,
                result.targetText == targetText.trimmingCharacters(in: .whitespacesAndNewlines) {
+                if result.accuracyPercent >= 85 {
+                    AppHaptics.success()
+                }
                 onEvaluated?(result)
             }
         }
@@ -127,11 +146,12 @@ struct SpeechCheckPanel: View {
 
 struct SpeechResultCard: View {
     let result: SpeechComparisonResult
+    let theme: AppThemePalette
 
     private var scoreColor: Color {
-        if result.accuracyPercent >= 85 { return .green }
-        if result.accuracyPercent >= 55 { return .orange }
-        return .red
+        if result.accuracyPercent >= 85 { return theme.success }
+        if result.accuracyPercent >= 55 { return theme.warning }
+        return theme.danger
     }
 
     var body: some View {
@@ -139,35 +159,37 @@ struct SpeechResultCard: View {
             HStack(alignment: .center, spacing: 12) {
                 ZStack {
                     Circle()
-                        .stroke(Color(.tertiarySystemFill), lineWidth: 7)
+                        .stroke(theme.chipBackground, lineWidth: 6)
                     Circle()
                         .trim(from: 0, to: CGFloat(result.accuracyPercent) / 100.0)
-                        .stroke(scoreColor, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                        .stroke(scoreColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(result.accuracyPercent)%")
-                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundColor(scoreColor)
                 }
-                .frame(width: 60, height: 60)
+                .frame(width: 58, height: 58)
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text("朗讀正確度")
+                        Text("發音比對結果")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundColor(theme.textPrimary)
                         Text(result.usedOnDeviceEngine ? "裝置離線" : "連線辨識")
                             .font(.caption2.weight(.medium))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(.tertiarySystemFill))
+                            .background(theme.chipBackground)
+                            .foregroundColor(theme.textSecondary)
                             .cornerRadius(4)
                     }
                     Text("聽到的內容：\(result.recognizedText)")
                         .font(.caption)
-                        .foregroundColor(.primary)
+                        .foregroundColor(theme.textPrimary)
                     if let conf = result.confidencePercent {
-                        Text("語音模型信心值：\(conf)%")
+                        Text("辨識信心值：\(conf)%")
                             .font(.caption2)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(theme.textSecondary)
                     }
                 }
             }
@@ -194,26 +216,27 @@ struct SpeechResultCard: View {
 
             Text(result.feedback)
                 .font(.caption)
-                .foregroundColor(.secondary)
+                .foregroundColor(theme.textSecondary)
         }
         .padding(12)
-        .background(Color(.secondarySystemBackground))
-        .cornerRadius(12)
+        .background(theme.card)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(theme.border, lineWidth: 1))
+        .cornerRadius(14)
     }
 
     private func backgroundColor(for status: SyllableMatchStatus) -> Color {
         switch status {
-        case .exact: return Color.green.opacity(0.15)
-        case .partial: return Color.orange.opacity(0.18)
-        case .missing: return Color.red.opacity(0.15)
+        case .exact: return theme.success.opacity(0.15)
+        case .partial: return theme.warning.opacity(0.18)
+        case .missing: return theme.danger.opacity(0.15)
         }
     }
 
     private func foregroundColor(for status: SyllableMatchStatus) -> Color {
         switch status {
-        case .exact: return .green
-        case .partial: return .orange
-        case .missing: return .red
+        case .exact: return theme.success
+        case .partial: return theme.warning
+        case .missing: return theme.danger
         }
     }
 }

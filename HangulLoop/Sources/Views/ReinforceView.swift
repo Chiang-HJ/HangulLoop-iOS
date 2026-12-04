@@ -8,43 +8,51 @@ struct ReinforceView: View {
     @State private var quietRevealedAnswer: Bool = false
 
     var body: some View {
+        let th = store.theme
+
         NavigationView {
-            VStack(spacing: 10) {
-                headerControls
+            ZStack {
+                th.background.ignoresSafeArea()
 
-                if store.isBatchDrillFinished {
-                    batchDrillDoneView
-                } else if let word = store.currentReinforceWord {
-                    ScrollView {
-                        VStack(spacing: 14) {
-                            promptCard(for: word)
+                VStack(spacing: 10) {
+                    headerControls(theme: th)
 
-                            if store.settings.quietSelfCheckMode {
-                                quietCheckSection(for: word)
-                            } else {
-                                spokenCheckSection(for: word)
+                    if store.isBatchDrillFinished {
+                        batchDrillDoneView(theme: th)
+                    } else if let word = store.currentReinforceWord {
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 14) {
+                                promptCard(for: word, theme: th)
+
+                                if store.settings.quietSelfCheckMode {
+                                    quietCheckSection(for: word, theme: th)
+                                } else {
+                                    spokenCheckSection(for: word, theme: th)
+                                }
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    } else {
+                        Spacer()
+                        VStack(spacing: 10) {
+                            Text(store.isVocabularyLoaded ? "目前篩選詞庫為空" : "正在載入分級詞庫")
+                                .font(.headline)
+                                .foregroundColor(th.textPrimary)
+                            if store.isVocabularyLoaded {
+                                Button("載入全部詞庫") {
+                                    store.settings.selectedLevel = "全部"
+                                    store.settings.selectedCategory = "全部"
+                                    store.rebuildReinforceQueue()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(th.primary)
                             }
                         }
-                        .padding(.vertical, 6)
+                        Spacer()
                     }
-                } else {
-                    Spacer()
-                    VStack(spacing: 10) {
-                        Text(store.isVocabularyLoaded ? "目前篩選詞庫為空" : "正在載入分級詞庫…")
-                            .font(.headline)
-                        if store.isVocabularyLoaded {
-                            Button("載入全部詞庫") {
-                                store.settings.selectedLevel = "全部"
-                                store.settings.selectedCategory = "全部"
-                                store.rebuildReinforceQueue()
-                            }
-                            .buttonStyle(.borderedProminent)
-                        }
-                    }
-                    Spacer()
                 }
             }
-            .navigationTitle("強化記憶練習")
+            .navigationTitle("強化記憶")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 speech.refreshCapabilities()
@@ -61,13 +69,13 @@ struct ReinforceView: View {
         .navigationViewStyle(.stack)
     }
 
-    // MARK: - Header Controls
+    // MARK: - Simplified Zen Header
 
-    private var headerControls: some View {
+    private func headerControls(theme th: AppThemePalette) -> some View {
         VStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Menu {
+            HStack(spacing: 8) {
+                Menu {
+                    Menu("程度分級：\(store.settings.selectedLevel)") {
                         ForEach(store.levels, id: \.self) { lvl in
                             Button {
                                 store.settings.selectedLevel = lvl
@@ -83,17 +91,9 @@ struct ReinforceView: View {
                                 }
                             }
                         }
-                    } label: {
-                        Label(store.settings.selectedLevel, systemImage: "graduationcap")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color.accentColor.opacity(0.14))
-                            .foregroundColor(.accentColor)
-                            .cornerRadius(8)
                     }
 
-                    Menu {
+                    Menu("題庫來源：\(store.settings.reinforcePoolMode.rawValue)") {
                         ForEach(ReinforcePoolMode.allCases) { poolMode in
                             Button {
                                 store.settings.reinforcePoolMode = poolMode
@@ -106,16 +106,9 @@ struct ReinforceView: View {
                                 }
                             }
                         }
-                    } label: {
-                        Label(store.reinforceScopeLabel, systemImage: "arrow.triangle.2.circlepath")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color(.secondarySystemBackground))
-                            .cornerRadius(8)
                     }
 
-                    Menu {
+                    Menu("出題方式：\(store.settings.reinforcePromptMode.rawValue)") {
                         ForEach(ReinforcePromptMode.allCases) { pMode in
                             Button {
                                 store.settings.reinforcePromptMode = pMode
@@ -127,80 +120,121 @@ struct ReinforceView: View {
                                 }
                             }
                         }
-                    } label: {
-                        Label(store.settings.reinforcePromptMode.rawValue, systemImage: "text.bubble")
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        GoogleIcon(name: "gicon_tune", size: 14, color: th.primary)
+                        Text("\(store.settings.selectedLevel) · \(store.reinforceScopeLabel)")
                             .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Color(.secondarySystemBackground))
-                            .cornerRadius(8)
+                            .foregroundColor(th.textPrimary)
+                            .lineLimit(1)
+                        GoogleIcon(name: "gicon_chevron_down", size: 14, color: th.textSecondary)
                     }
-
-                    Button {
-                        store.settings.quietSelfCheckMode.toggle()
-                    } label: {
-                        Label(
-                            store.settings.quietSelfCheckMode ? "靜音自評中" : "開口測驗中",
-                            systemImage: store.settings.quietSelfCheckMode ? "speaker.slash.fill" : "mic.fill"
-                        )
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(store.settings.quietSelfCheckMode ? Color.orange.opacity(0.2) : Color.accentColor.opacity(0.15))
-                        .foregroundColor(store.settings.quietSelfCheckMode ? .orange : .accentColor)
-                        .cornerRadius(8)
-                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(th.card)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+                    .cornerRadius(16)
                 }
-                .padding(.horizontal)
+
+                Spacer()
+
+                if store.consecutiveCorrectCount > 0 {
+                    HStack(spacing: 3) {
+                        GoogleIcon(name: "gicon_bolt", size: 13, color: th.success)
+                        Text("連對 \(store.consecutiveCorrectCount)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(th.success)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(th.success.opacity(0.14))
+                    .cornerRadius(14)
+                }
+
+                Button {
+                    AppHaptics.selection()
+                    store.settings.quietSelfCheckMode.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        GoogleIcon(
+                            name: store.settings.quietSelfCheckMode ? "gicon_volume_off" : "gicon_mic",
+                            size: 14,
+                            color: store.settings.quietSelfCheckMode ? th.warning : th.primary
+                        )
+                        Text(store.settings.quietSelfCheckMode ? "靜音" : "開口")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(store.settings.quietSelfCheckMode ? th.warning.opacity(0.16) : th.primary.opacity(0.14))
+                    .foregroundColor(store.settings.quietSelfCheckMode ? th.warning : th.primary)
+                    .cornerRadius(14)
+                }
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal)
 
             HStack {
-                Text("本輪已完成：\(store.sessionReviewedCount)")
+                Text("本輪已完成 \(store.sessionReviewedCount) 題")
                 Spacer()
-                Text("待複習：\(store.dueCount)")
+                Text("今日目標 \(store.todayCompletedCount)/\(store.settings.dailyGoalTarget)")
                 Spacer()
-                Text("已熟記：\(store.masteredCount)/\(store.allWords.count)")
+                Text("待複習 \(store.dueCount)")
             }
-            .font(.caption)
-            .foregroundColor(.secondary)
+            .font(.caption2)
+            .foregroundColor(th.textSecondary)
             .padding(.horizontal)
         }
-        .padding(.top, 4)
+        .padding(.top, 6)
     }
 
-    // MARK: - Prompt Card
+    // MARK: - Focused Prompt Card
 
-    private func promptCard(for word: VocabWord) -> some View {
+    private func promptCard(for word: VocabWord, theme th: AppThemePalette) -> some View {
         let prog = store.progress(for: word)
+        let lvlColor = th.levelColor(for: word.level)
         let showKorean = store.shouldShowKoreanPrompt(for: word)
         let hasMatchedResult = speech.lastResult?.targetText == word.korean
         let revealFullAnswer = quietRevealedAnswer || hasMatchedResult || hintLevel >= 2
 
         return VStack(spacing: 12) {
             HStack(spacing: 6) {
-                Text(showKorean ? "看韓文唸出" : "看中文唸韓文")
-                    .font(.caption.weight(.semibold))
+                Text(showKorean ? "看韓文唸出" : "看中文說韓文")
+                    .font(.caption2.weight(.bold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.14))
-                    .foregroundColor(.accentColor)
-                    .cornerRadius(6)
+                    .background(th.accent.opacity(0.14))
+                    .foregroundColor(th.accent)
+                    .cornerRadius(7)
 
                 Text("\(word.level) · \(word.category)")
-                    .font(.caption2.weight(.medium))
-                    .foregroundColor(.secondary)
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(lvlColor.opacity(0.12))
+                    .foregroundColor(lvlColor)
+                    .cornerRadius(6)
 
                 Spacer()
 
                 if let best = prog.bestSpeakingAccuracy {
                     Text("最高 \(best)%")
                         .font(.caption2.weight(.medium))
-                        .foregroundColor(.green)
+                        .foregroundColor(th.success)
                 }
 
-                Text(prog.masteryLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundColor(.secondary)
+                Button {
+                    AppHaptics.selection()
+                    store.toggleFavorite(word)
+                } label: {
+                    GoogleIcon(
+                        name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
+                        size: 18,
+                        color: store.isFavorite(word) ? th.accent : th.textSecondary
+                    )
+                }
+                .buttonStyle(.plain)
             }
 
             Spacer(minLength: 8)
@@ -208,35 +242,44 @@ struct ReinforceView: View {
             if showKorean {
                 Text(word.korean)
                     .font(.system(size: 44, weight: .bold))
+                    .foregroundColor(th.textPrimary)
                     .multilineTextAlignment(.center)
 
                 if revealFullAnswer {
                     Text(word.meaning)
                         .font(.title3.weight(.semibold))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(th.textSecondary)
                     if !word.definition.isEmpty {
                         Text(word.definition)
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundColor(th.textSecondary)
                             .multilineTextAlignment(.center)
                     }
                 }
             } else {
                 Text(word.meaning)
                     .font(.system(size: 32, weight: .bold))
+                    .foregroundColor(th.textPrimary)
                     .multilineTextAlignment(.center)
 
                 if hintLevel == 1 && !revealFullAnswer {
                     let firstChar = word.korean.first.map(String.init) ?? ""
-                    Text("提示：\(firstChar)…（共 \(word.korean.count) 字）\(word.romanization.isEmpty ? "" : " · [\(word.romanization)]")")
-                        .font(.subheadline)
-                        .foregroundColor(.orange)
+                    HStack(spacing: 5) {
+                        GoogleIcon(name: "gicon_lightbulb", size: 14, color: th.warning)
+                        Text("首字提示：\(firstChar)（共 \(word.korean.count) 字）\(word.romanization.isEmpty ? "" : " · [\(word.romanization)]")")
+                    }
+                    .font(.caption.weight(.medium))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(th.cardAlt)
+                    .foregroundColor(th.textSecondary)
+                    .cornerRadius(10)
                 }
 
                 if revealFullAnswer {
                     Text(word.korean)
                         .font(.system(size: 36, weight: .bold))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(th.primary)
                 }
             }
 
@@ -244,12 +287,12 @@ struct ReinforceView: View {
                 if !word.romanization.isEmpty {
                     Text("[\(word.romanization)]")
                         .font(.subheadline.monospaced())
-                        .foregroundColor(.secondary)
+                        .foregroundColor(th.primary)
                 }
                 if !word.pronunciationNote.isEmpty {
                     Text(word.pronunciationNote)
                         .font(.caption)
-                        .foregroundColor(.orange)
+                        .foregroundColor(th.warning)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -261,20 +304,34 @@ struct ReinforceView: View {
                             hintLevel = min(hintLevel + 1, 2)
                         }
                     } label: {
-                        Label(hintLevel == 0 ? "偷看提示" : "看完整答案", systemImage: "eye")
-                            .font(.caption.weight(.semibold))
+                        GoogleIconLabel(
+                            title: hintLevel == 0 ? "看提示" : "顯示答案",
+                            icon: "gicon_visibility",
+                            size: 15
+                        )
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(th.cardAlt)
+                        .foregroundColor(th.textPrimary)
+                        .cornerRadius(10)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
                 }
 
                 if showKorean || revealFullAnswer {
                     Button {
                         speech.speak(word.korean, rate: store.settings.ttsRate)
                     } label: {
-                        Label("聽標準音", systemImage: "speaker.wave.2.fill")
+                        GoogleIconLabel(title: "聽標準音", icon: "gicon_volume_up", size: 15)
                             .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(th.primary.opacity(0.12))
+                            .foregroundColor(th.primary)
+                            .cornerRadius(10)
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -282,25 +339,26 @@ struct ReinforceView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, minHeight: 220)
-        .background(Color(.secondarySystemBackground))
-        .cornerRadius(16)
+        .background(th.card)
+        .overlay(RoundedRectangle(cornerRadius: 20).stroke(th.border, lineWidth: 1))
+        .cornerRadius(20)
+        .shadow(color: Color.black.opacity(th.preferredColorScheme == .dark ? 0.22 : 0.05), radius: 8, x: 0, y: 3)
         .padding(.horizontal)
     }
 
     // MARK: - Spoken Assessment Section
 
-    private func spokenCheckSection(for word: VocabWord) -> some View {
+    private func spokenCheckSection(for word: VocabWord, theme th: AppThemePalette) -> some View {
         let showKorean = store.shouldShowKoreanPrompt(for: word)
         let allowAudioHint = showKorean || hintLevel >= 2 || speech.lastResult != nil
 
         return VStack(spacing: 12) {
             if !speech.supportsOnDeviceKoreanSTT && !store.settings.allowOnlineSpeechFallback {
                 HStack(spacing: 8) {
-                    Image(systemName: "info.circle.fill")
-                        .foregroundColor(.orange)
-                    Text("裝置端離線韓語包尚未就緒，可錄音回放對比，或於設定查看下載引導。")
+                    GoogleIcon(name: "gicon_info", size: 15, color: th.warning)
+                    Text("裝置端離線韓語模型尚未就緒，可錄音回放對比，或於設定查看說明。")
                         .font(.caption2)
-                        .foregroundColor(.secondary)
+                        .foregroundColor(th.textSecondary)
                 }
                 .padding(.horizontal)
             }
@@ -318,31 +376,38 @@ struct ReinforceView: View {
                 let intervalDesc = store.previewIntervalText(for: word, rating: suggested)
 
                 VStack(spacing: 10) {
-                    HStack {
-                        Image(systemName: suggested == .again ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .foregroundColor(suggested == .again ? .orange : .green)
+                    HStack(spacing: 8) {
+                        GoogleIcon(
+                            name: suggested == .again ? "gicon_warning" : "gicon_check_circle",
+                            size: 18,
+                            color: suggested == .again ? th.warning : th.success
+                        )
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("系統判定：\(suggested.rawValue)（\(intervalDesc)）")
+                            Text("系統建議：\(suggested.rawValue)（\(intervalDesc)）")
                                 .font(.subheadline.weight(.bold))
+                                .foregroundColor(th.textPrimary)
                             if hintLevel > 0 && result.accuracyPercent >= 85 {
-                                Text("本次有使用提示，先排明天複習一次鞏固記憶。")
+                                Text("本次有使用提示，建議先於明天再複習一次。")
                                     .font(.caption2)
-                                    .foregroundColor(.secondary)
+                                    .foregroundColor(th.textSecondary)
                             }
                         }
                         Spacer()
                     }
 
                     Button {
+                        AppHaptics.lightTap()
                         store.submitReinforceReview(for: word, rating: suggested)
                     } label: {
-                        Text(suggested == .again ? "確認排入重練，下一題 →" : "確認紀錄，下一題 →")
+                        Text(suggested == .again ? "排入重練，下一題" : "確認紀錄，下一題")
                             .font(.subheadline.weight(.bold))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 11)
+                            .padding(.vertical, 12)
+                            .background(suggested == .again ? th.warning : th.success)
+                            .foregroundColor(.white)
+                            .cornerRadius(12)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(suggested == .again ? .orange : .accentColor)
+                    .buttonStyle(.plain)
 
                     HStack(spacing: 10) {
                         Button {
@@ -350,29 +415,37 @@ struct ReinforceView: View {
                             speech.statusMessage = nil
                             speech.errorMessage = nil
                         } label: {
-                            Label("再重唸一次", systemImage: "arrow.counterclockwise")
+                            GoogleIconLabel(title: "重唸一次", icon: "gicon_refresh", size: 15)
                                 .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
+                                .padding(.vertical, 8)
+                                .background(th.cardAlt)
+                                .foregroundColor(th.textPrimary)
+                                .cornerRadius(10)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.plain)
 
                         if suggested == .again || suggested == .hard {
                             Button {
+                                AppHaptics.lightTap()
                                 store.submitReinforceReview(for: word, rating: .good)
                             } label: {
-                                Label("其實我唸對了（手動過關）", systemImage: "hand.thumbsup")
+                                GoogleIconLabel(title: "手動標記通過", icon: "gicon_thumb_up", size: 15)
                                     .font(.caption.weight(.semibold))
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 6)
+                                    .padding(.vertical, 8)
+                                    .background(th.cardAlt)
+                                    .foregroundColor(th.textPrimary)
+                                    .cornerRadius(10)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.plain)
                         }
                     }
                 }
                 .padding(14)
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(14)
+                .background(th.card)
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
+                .cornerRadius(16)
                 .padding(.horizontal)
             }
         }
@@ -380,25 +453,30 @@ struct ReinforceView: View {
 
     // MARK: - Quiet Self-Check Section
 
-    private func quietCheckSection(for word: VocabWord) -> some View {
+    private func quietCheckSection(for word: VocabWord, theme th: AppThemePalette) -> some View {
         VStack(spacing: 10) {
             if !quietRevealedAnswer {
                 Button {
+                    AppHaptics.selection()
                     withAnimation {
                         quietRevealedAnswer = true
                     }
                 } label: {
-                    Text("靜音模式：默想後點我看答案")
+                    Text("靜音模式：默想後查看答案")
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 13)
+                        .background(th.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(14)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .padding(.horizontal)
             } else {
                 HStack(spacing: 8) {
                     ForEach(ReviewRating.allCases, id: \.rawValue) { rating in
                         Button {
+                            AppHaptics.lightTap()
                             store.submitReinforceReview(for: word, rating: rating)
                         } label: {
                             VStack(spacing: 2) {
@@ -409,9 +487,9 @@ struct ReinforceView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(colorForRating(rating).opacity(0.16))
-                            .foregroundColor(colorForRating(rating))
-                            .cornerRadius(10)
+                            .background(colorForRating(rating, theme: th).opacity(0.16))
+                            .foregroundColor(colorForRating(rating, theme: th))
+                            .cornerRadius(12)
                         }
                         .buttonStyle(.plain)
                     }
@@ -421,53 +499,59 @@ struct ReinforceView: View {
         }
     }
 
-    private var batchDrillDoneView: some View {
+    private func batchDrillDoneView(theme th: AppThemePalette) -> some View {
         VStack(spacing: 16) {
             Spacer()
-            Image(systemName: "flame.fill")
-                .font(.system(size: 52))
-                .foregroundColor(.orange)
-            Text("本組強化特訓完成！")
+            GoogleIcon(name: "gicon_check_circle", size: 52, color: th.success)
+            Text("本組記憶複習完成")
                 .font(.title2.weight(.bold))
-            Text("這些單字已依照你的表現排入記憶曲線複習時間。")
+                .foregroundColor(th.textPrimary)
+            Text("單字已依照記憶曲線排入下次複習時間。")
                 .font(.subheadline)
-                .foregroundColor(.secondary)
+                .foregroundColor(th.textSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal)
 
             VStack(spacing: 10) {
                 Button {
                     store.loadNextStudyBatch(prioritizeUnlearned: true)
-                    store.selectedTab = 1
+                    store.selectedTab = LearningStore.Tab.study.rawValue
                 } label: {
-                    Label("回「單字學習」學下一組新單字", systemImage: "book.fill")
+                    GoogleIconLabel(title: "回到單字練習學下一組", icon: "gicon_style", size: 17)
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, 13)
+                        .background(th.primary)
+                        .foregroundColor(.white)
+                        .cornerRadius(14)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
 
                 Button {
                     store.rebuildReinforceQueue()
                 } label: {
-                    Label("繼續刷本級別記憶曲線", systemImage: "arrow.triangle.2.circlepath")
+                    GoogleIconLabel(title: "繼續本級別記憶曲線練習", icon: "gicon_refresh", size: 16)
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 12)
+                        .background(th.card)
+                        .foregroundColor(th.textPrimary)
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
+                        .cornerRadius(14)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, 24)
             Spacer()
         }
     }
 
-    private func colorForRating(_ rating: ReviewRating) -> Color {
+    private func colorForRating(_ rating: ReviewRating, theme th: AppThemePalette) -> Color {
         switch rating {
-        case .again: return .red
-        case .hard: return .orange
-        case .good: return .blue
-        case .easy: return .green
+        case .again: return th.danger
+        case .hard: return th.warning
+        case .good: return th.primary
+        case .easy: return th.success
         }
     }
 }

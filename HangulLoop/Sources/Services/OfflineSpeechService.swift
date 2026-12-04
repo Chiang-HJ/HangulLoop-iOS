@@ -21,12 +21,14 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     @Published var errorMessage: String?
     @Published var lastResult: SpeechComparisonResult?
     @Published var preferredVoiceIdentifier: String = ""
+    @Published var preferredChineseVoiceIdentifier: String = ""
 
     @Published private(set) var speechAuthorized = false
     @Published private(set) var micAuthorized = false
     @Published private(set) var supportsOnDeviceKoreanSTT = false
     @Published private(set) var hasKoreanTTSVoice = false
     @Published private(set) var availableKoreanVoices: [KoreanVoiceOption] = []
+    @Published private(set) var availableChineseVoices: [KoreanVoiceOption] = []
     @Published private(set) var hasHighQualityKoreanVoice = false
 
     private let synthesizer = AVSpeechSynthesizer()
@@ -59,8 +61,18 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         micAuthorized = AVAudioSession.sharedInstance().recordPermission == .granted
         supportsOnDeviceKoreanSTT = speechRecognizer?.supportsOnDeviceRecognition ?? false
 
-        let koVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("ko") }
-        let options = koVoices.map { voice -> KoreanVoiceOption in
+        let options = Self.discoverVoices(prefixes: ["ko"])
+        availableKoreanVoices = options
+        availableChineseVoices = Self.discoverVoices(prefixes: ["zh-TW", "zh-HK", "zh"])
+        hasKoreanTTSVoice = !options.isEmpty
+        hasHighQualityKoreanVoice = options.contains { $0.qualityRank >= 2 }
+    }
+
+    nonisolated static func discoverVoices(prefixes: [String]) -> [KoreanVoiceOption] {
+        let filtered = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+            prefixes.contains { voice.language.hasPrefix($0) }
+        }
+        return filtered.map { voice -> KoreanVoiceOption in
             let rank: Int
             let label: String
             if #available(iOS 16.0, *), voice.quality == .premium {
@@ -75,31 +87,52 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             }
             return KoreanVoiceOption(id: voice.identifier, name: voice.name, qualityLabel: label, qualityRank: rank)
         }.sorted { lhs, rhs in
+            let lhsTW = lhs.id.lowercased().contains("tw") || lhs.name.contains("台灣") || lhs.name.contains("Mei-Jia")
+            let rhsTW = rhs.id.lowercased().contains("tw") || rhs.name.contains("台灣") || rhs.name.contains("Mei-Jia")
+            if lhsTW != rhsTW {
+                return lhsTW && !rhsTW
+            }
             if lhs.qualityRank != rhs.qualityRank {
                 return lhs.qualityRank > rhs.qualityRank
             }
             return lhs.name < rhs.name
         }
+    }
 
-        availableKoreanVoices = options
-        hasKoreanTTSVoice = !options.isEmpty
-        hasHighQualityKoreanVoice = options.contains { $0.qualityRank >= 2 }
+    nonisolated static func resolveBestVoice(
+        preferredID: String,
+        prefixes: [String],
+        fallbackLanguage: String
+    ) -> AVSpeechSynthesisVoice? {
+        if !preferredID.isEmpty,
+           let chosen = AVSpeechSynthesisVoice(identifier: preferredID) {
+            return chosen
+        }
+        let matching = AVSpeechSynthesisVoice.speechVoices().filter { voice in
+            prefixes.contains { voice.language.hasPrefix($0) }
+        }
+        let ordered = matching.sorted { lhs, rhs in
+            let lhsTW = lhs.language == "zh-TW"
+            let rhsTW = rhs.language == "zh-TW"
+            if lhsTW != rhsTW { return lhsTW && !rhsTW }
+            return false
+        }
+        if #available(iOS 16.0, *),
+           let premium = ordered.first(where: { $0.quality == .premium }) {
+            return premium
+        }
+        if let enhanced = ordered.first(where: { $0.quality == .enhanced }) {
+            return enhanced
+        }
+        return ordered.first ?? AVSpeechSynthesisVoice(language: fallbackLanguage)
     }
 
     private func resolveBestKoreanVoice() -> AVSpeechSynthesisVoice? {
-        if !preferredVoiceIdentifier.isEmpty,
-           let chosen = AVSpeechSynthesisVoice(identifier: preferredVoiceIdentifier) {
-            return chosen
-        }
-        let koVoices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("ko") }
-        if #available(iOS 16.0, *),
-           let premium = koVoices.first(where: { $0.quality == .premium }) {
-            return premium
-        }
-        if let enhanced = koVoices.first(where: { $0.quality == .enhanced }) {
-            return enhanced
-        }
-        return koVoices.first ?? AVSpeechSynthesisVoice(language: "ko-KR")
+        Self.resolveBestVoice(
+            preferredID: preferredVoiceIdentifier,
+            prefixes: ["ko"],
+            fallbackLanguage: "ko-KR"
+        )
     }
 
     var activeVoiceDisplayName: String {
@@ -157,6 +190,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
             stopRecordingAndEvaluate()
         }
         stopOwnVoicePlayback()
+        WordAudioBookPlayer.shared.pausePlaybackIfActive()
         SupertonicPlaybackController.shared.stop()
 
         do {
@@ -228,6 +262,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     // MARK: - Recording & Offline Speech Accuracy
 
     func startPracticeRecording(target: String, allowOnlineFallback: Bool) async {
+        WordAudioBookPlayer.shared.pausePlaybackIfActive()
         stopSpeaking()
         stopOwnVoicePlayback()
 

@@ -16,6 +16,22 @@ struct SettingsView: View {
     var body: some View {
         NavigationView {
             Form {
+                Section("外觀主題與學習節奏") {
+                    Picker("介面主題風格", selection: $store.settings.appTheme) {
+                        ForEach(AppThemeKind.allCases) { kind in
+                            Text(kind.rawValue).tag(kind)
+                        }
+                    }
+
+                    Picker("每日學習目標", selection: $store.settings.dailyGoalTarget) {
+                        ForEach([10, 15, 20, 30], id: \.self) { count in
+                            Text("每天 \(count) 個單字").tag(count)
+                        }
+                    }
+
+                    Toggle("單字練習換卡時自動發音", isOn: $store.settings.autoPlayOnStudyCardAdvance)
+                }
+
                 Section("離線語音引擎診斷") {
                     statusRow(
                         title: "韓語語音朗讀 (TTS)",
@@ -96,6 +112,26 @@ struct SettingsView: View {
 
                     Toggle("單字背面顯示韓文例句", isOn: $store.settings.showExample)
                     Toggle("若無離線辨識包，允許暫時連線辨識", isOn: $store.settings.allowOnlineSpeechFallback)
+
+                    if !speech.availableChineseVoices.isEmpty {
+                        Picker("隨身聽中文聲線 (zh-TW)", selection: $store.settings.preferredChineseVoiceIdentifier) {
+                            Text("自動挑台灣繁中最高音質").tag("")
+                            ForEach(speech.availableChineseVoices) { voice in
+                                Text("\(voice.name)（\(voice.qualityLabel)）").tag(voice.id)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("隨身聽中文朗讀速度")
+                            Spacer()
+                            Text(String(format: "%.2f", store.settings.chineseTTSRate))
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+                        Slider(value: $store.settings.chineseTTSRate, in: 0.38...0.60, step: 0.02)
+                    }
                 }
 
                 SupertonicSettingsSection()
@@ -115,6 +151,12 @@ struct SettingsView: View {
                             .foregroundColor(.secondary)
                     }
                     HStack {
+                        Text("今日進度 · 連續天數")
+                        Spacer()
+                        Text("\(store.todayCompletedCount)/\(store.settings.dailyGoalTarget) · \(store.streakDays) 天")
+                            .foregroundColor(.secondary)
+                    }
+                    HStack {
                         Text("已學習單字")
                         Spacer()
                         Text("\(store.learnedCount) 個")
@@ -124,6 +166,12 @@ struct SettingsView: View {
                         Text("已熟記（間隔 ≥ 14 天）")
                         Spacer()
                         Text("\(store.masteredCount) 個")
+                            .foregroundColor(.secondary)
+                    }
+                    HStack {
+                        Text("隨身聽收藏單字")
+                        Spacer()
+                        Text("\(store.favoriteCount) 個")
                             .foregroundColor(.secondary)
                     }
 
@@ -150,7 +198,7 @@ struct SettingsView: View {
                     Button(role: .destructive) {
                         showResetConfirm = true
                     } label: {
-                        Label("重置全部學習進度", systemImage: "trash")
+                        GoogleIconLabel(title: "重置全部學習進度", icon: "gicon_delete", size: 17)
                     }
                 } header: {
                     Text("進度統計與 Sideloadly 重裝防遺失備份")
@@ -185,13 +233,17 @@ struct SettingsView: View {
     }
 
     private func statusRow(title: String, ready: Bool, readyText: String, notReadyText: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let th = store.theme
+        return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title)
                     .font(.subheadline.weight(.medium))
                 Spacer()
-                Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundColor(ready ? .green : .orange)
+                GoogleIcon(
+                    name: ready ? "gicon_check_circle" : "gicon_warning",
+                    size: 18,
+                    color: ready ? th.success : th.warning
+                )
             }
             Text(ready ? readyText : notReadyText)
                 .font(.caption)
