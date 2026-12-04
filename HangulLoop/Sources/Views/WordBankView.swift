@@ -74,18 +74,20 @@ struct WordBankView: View {
                                     displayLimit = 200
                                 } label: {
                                     Text("\(lvl) \(store.countForLevel(lvl))")
-                                        .font(.caption.weight(.semibold))
+                                        .font(.caption.weight(.bold))
                                         .padding(.horizontal, 11)
                                         .padding(.vertical, 6)
-                                        .background(isSelected ? lvlColor : th.card)
+                                        .background(
+                                            Capsule()
+                                                .fill(isSelected ? lvlColor : th.card)
+                                        )
                                         .foregroundColor(isSelected ? .white : th.textPrimary)
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 16)
-                                                .stroke(isSelected ? lvlColor : th.border, lineWidth: 1)
+                                            Capsule()
+                                                .stroke(isSelected ? (th.isEditorial ? th.inkBorder : lvlColor) : th.inkBorder, lineWidth: isSelected ? 1.5 : th.tileLineWidth)
                                         )
-                                        .cornerRadius(16)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                             }
                         }
                         .padding(.horizontal)
@@ -116,9 +118,7 @@ struct WordBankView: View {
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(th.card)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(th.border, lineWidth: 1))
-                            .cornerRadius(8)
+                            .editorialCard(theme: th, cornerRadius: 8, elevated: false)
                         }
 
                         Spacer()
@@ -128,8 +128,8 @@ struct WordBankView: View {
                                 .scaleEffect(0.75)
                         }
 
-                        Text("符合 \(cachedMatchingWords.count) 筆")
-                            .font(.caption)
+                        Text("MATCH · \(cachedMatchingWords.count)")
+                            .font(th.indexTagFont(size: 11, weight: .bold))
                             .foregroundColor(th.textSecondary)
                     }
                     .padding(.horizontal)
@@ -150,6 +150,7 @@ struct WordBankView: View {
                         ForEach(displayedWords) { word in
                             wordRow(for: word, theme: th)
                                 .listRowBackground(th.card)
+                                .listRowSeparatorTint(th.subtleRule)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     inspectedWord = word
@@ -284,7 +285,7 @@ struct WordBankView: View {
                         .foregroundColor(th.textPrimary)
                     if !word.romanization.isEmpty {
                         Text("[\(word.romanization)]")
-                            .font(.caption.monospaced())
+                            .font(th.indexTagFont(size: 11, weight: .medium))
                             .foregroundColor(th.textSecondary)
                             .lineLimit(1)
                     }
@@ -306,6 +307,7 @@ struct WordBankView: View {
 
                 HStack(spacing: 6) {
                     Text(word.level)
+                        .fontWeight(.semibold)
                         .foregroundColor(lvlColor)
                     Text("·")
                     Text(word.category)
@@ -329,7 +331,7 @@ struct WordBankView: View {
                 GoogleIcon(
                     name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
                     size: 19,
-                    color: store.isFavorite(word) ? th.accent : th.textSecondary
+                    color: store.isFavorite(word) ? th.primary : th.textSecondary
                 )
                 .padding(6)
             }
@@ -340,10 +342,13 @@ struct WordBankView: View {
             } label: {
                 GoogleIcon(name: "gicon_volume_up", size: 17, color: th.primary)
                     .padding(8)
-                    .background(th.cardAlt)
-                    .clipShape(Circle())
+                    .background(Circle().fill(th.accentSoft))
+                    .overlay(
+                        Circle()
+                            .stroke(th.isEditorial ? th.primary.opacity(0.35) : Color.clear, lineWidth: 1)
+                    )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
         }
         .padding(.vertical, 4)
     }
@@ -364,75 +369,82 @@ private struct WordDetailSheet: View {
                 th.background.ignoresSafeArea()
 
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        HStack {
-                            Text(word.level)
-                                .font(.caption.weight(.bold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(lvlColor.opacity(0.15))
-                                .foregroundColor(lvlColor)
-                                .cornerRadius(6)
-                            Text(word.category)
-                                .font(.caption.weight(.medium))
-                                .foregroundColor(th.textSecondary)
-                            Spacer()
-                            Button {
-                                AppHaptics.selection()
-                                store.toggleFavorite(word)
-                            } label: {
-                                GoogleIcon(
-                                    name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
-                                    size: 21,
-                                    color: store.isFavorite(word) ? th.accent : th.textSecondary
+                    VStack(alignment: .leading, spacing: 14) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                EditorialIssueBadge(
+                                    text: word.level,
+                                    theme: th,
+                                    tint: lvlColor,
+                                    softFill: lvlColor.opacity(th.isEditorial ? 0.12 : 0.15)
                                 )
-                            }
-                            .buttonStyle(.plain)
-                            Button {
-                                speech.speak(word.korean, rate: store.settings.ttsRate)
-                            } label: {
-                                GoogleIconLabel(title: "朗讀單字", icon: "gicon_volume_up", size: 14)
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(th.primary)
-                                    .foregroundColor(.white)
-                                    .cornerRadius(8)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(word.korean)
-                                .font(.system(size: 38, weight: .bold))
-                                .foregroundColor(th.textPrimary)
-                            if !word.romanization.isEmpty {
-                                Text("[\(word.romanization)]")
-                                    .font(.title3.monospaced())
-                                    .foregroundColor(th.primary)
-                            }
-                            if !word.pronunciationNote.isEmpty {
-                                Text(word.pronunciationNote)
-                                    .font(.subheadline)
-                                    .foregroundColor(th.warning)
-                            }
-                        }
-
-                        Divider()
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("中文意思")
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(th.textSecondary)
-                            Text(word.meaning)
-                                .font(.title3.weight(.bold))
-                                .foregroundColor(th.textPrimary)
-                            if !word.definition.isEmpty {
-                                Text(word.definition)
-                                    .font(.subheadline)
+                                Text(word.category)
+                                    .font(th.indexTagFont(size: 11, weight: .semibold))
                                     .foregroundColor(th.textSecondary)
+                                Spacer()
+                                Button {
+                                    AppHaptics.selection()
+                                    store.toggleFavorite(word)
+                                } label: {
+                                    GoogleIcon(
+                                        name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
+                                        size: 21,
+                                        color: store.isFavorite(word) ? th.primary : th.textSecondary
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                Button {
+                                    speech.speak(word.korean, rate: store.settings.ttsRate)
+                                } label: {
+                                    GoogleIconLabel(title: "朗讀", icon: "gicon_volume_up", size: 14)
+                                        .font(.caption.weight(.bold))
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 6)
+                                        .editorialStampSurface(
+                                            theme: th,
+                                            background: th.primary,
+                                            foreground: .white,
+                                            cornerRadius: 8,
+                                            showShadow: th.isEditorial
+                                        )
+                                }
+                                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
+                            }
+
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(word.korean)
+                                    .font(.system(size: 40, weight: .black))
+                                    .foregroundColor(th.textPrimary)
+                                if !word.romanization.isEmpty {
+                                    Text("[\(word.romanization)]")
+                                        .font(th.indexTagFont(size: 17, weight: .semibold))
+                                        .foregroundColor(th.primary)
+                                }
+                                if !word.pronunciationNote.isEmpty {
+                                    Text(word.pronunciationNote)
+                                        .font(.subheadline)
+                                        .foregroundColor(th.warning)
+                                }
+                            }
+
+                            EditorialRuleDivider(theme: th)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("CHINESE MEANING")
+                                    .font(th.indexTagFont(size: 10, weight: .bold))
+                                    .foregroundColor(th.textSecondary)
+                                Text(word.meaning)
+                                    .font(th.editorialHeadingFont(size: 22, weight: .bold))
+                                    .foregroundColor(th.textPrimary)
+                                if !word.definition.isEmpty {
+                                    Text(word.definition)
+                                        .font(.subheadline)
+                                        .foregroundColor(th.textSecondary)
+                                }
                             }
                         }
+                        .padding(16)
+                        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
 
                         WordMemoryAndHighlighterCard(word: word) { text in
                             speech.speak(text, rate: store.settings.ttsRate)

@@ -377,13 +377,8 @@ struct SupertonicDownloadBanner: View {
                         .foregroundColor(th.danger)
                 }
             }
-            .padding(10)
-            .background(th.card)
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(th.border, lineWidth: 1)
-            )
-            .cornerRadius(12)
+            .padding(11)
+            .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
         }
     }
 }

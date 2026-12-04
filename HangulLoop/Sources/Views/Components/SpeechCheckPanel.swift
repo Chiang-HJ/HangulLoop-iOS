@@ -35,15 +35,13 @@ struct SpeechCheckPanel: View {
                         speech.speak(targetText, rate: store.settings.ttsRate, preferBundled40Pack: preferBundled40Pack)
                     } label: {
                         GoogleIconLabel(title: "聽標準音", icon: "gicon_volume_up", size: 17)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.subheadline.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 11)
-                            .background(th.card)
+                            .editorialCard(theme: th, cornerRadius: 12, elevated: false)
                             .foregroundColor(th.textPrimary)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
-                            .cornerRadius(12)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 }
 
                 Button {
@@ -67,27 +65,35 @@ struct SpeechCheckPanel: View {
                                 .tint(.white)
                             Text("Whisper AI 離線辨識中")
                         }
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
-                        .background(th.primary.opacity(0.75))
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: th.primary.opacity(0.75),
+                            foreground: .white,
+                            cornerRadius: 12,
+                            showShadow: false
+                        )
                     } else {
                         GoogleIconLabel(
                             title: speech.isRecording ? "停止並評分" : "開始朗讀偵測",
                             icon: speech.isRecording ? "gicon_stop" : "gicon_mic",
                             size: 18
                         )
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
-                        .background(speech.isRecording ? th.danger : th.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(12)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: speech.isRecording ? th.danger : th.primary,
+                            foreground: .white,
+                            cornerRadius: 12,
+                            showShadow: th.isEditorial
+                        )
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 .disabled(speech.isTranscribing)
             }
 
@@ -143,11 +149,10 @@ struct SpeechCheckPanel: View {
                     .font(.caption.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
-                    .background(th.cardAlt)
+                    .editorialCard(theme: th, cornerRadius: 10, backgroundColor: th.cardAlt, elevated: false)
                     .foregroundColor(th.textPrimary)
-                    .cornerRadius(10)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
             }
 
             if let result = speech.lastResult,
@@ -188,7 +193,7 @@ struct SpeechResultCard: View {
                         .stroke(scoreColor, style: StrokeStyle(lineWidth: 6, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                     Text("\(result.accuracyPercent)%")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .font(theme.indexTagFont(size: 14, weight: .bold))
                         .foregroundColor(scoreColor)
                 }
                 .frame(width: 58, height: 58)
@@ -196,14 +201,14 @@ struct SpeechResultCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text("發音比對結果")
-                            .font(.subheadline.weight(.semibold))
+                            .font(theme.editorialHeadingFont(size: 15, weight: .bold))
                             .foregroundColor(theme.textPrimary)
                         Text(result.engineLabel)
-                            .font(.caption2.weight(.medium))
+                            .font(theme.indexTagFont(size: 10, weight: .bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(theme.chipBackground)
-                            .foregroundColor(theme.textSecondary)
+                            .background(theme.slateSoft)
+                            .foregroundColor(theme.accent)
                             .cornerRadius(4)
                     }
                     Text("聽到的內容：\(result.recognizedText)")
@@ -242,9 +247,7 @@ struct SpeechResultCard: View {
                 .foregroundColor(theme.textSecondary)
         }
         .padding(12)
-        .background(theme.card)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(theme.border, lineWidth: 1))
-        .cornerRadius(14)
+        .editorialCard(theme: theme, cornerRadius: theme.cardCornerRadius, elevated: true)
     }
 
     private func backgroundColor(for status: SyllableMatchStatus) -> Color {

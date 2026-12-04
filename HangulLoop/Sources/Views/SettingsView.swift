@@ -21,7 +21,7 @@ struct SettingsView: View {
                 Section("外觀主題與學習節奏") {
                     Picker("介面主題風格", selection: $store.settings.appTheme) {
                         ForEach(AppThemeKind.allCases) { kind in
-                            Text(kind.rawValue).tag(kind)
+                            Text(kind.displayName).tag(kind)
                         }
                     }
 

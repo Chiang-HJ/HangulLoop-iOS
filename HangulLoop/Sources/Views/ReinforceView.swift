@@ -139,9 +139,7 @@ struct ReinforceView: View {
                     }
                     .padding(.horizontal, 11)
                     .padding(.vertical, 7)
-                    .background(th.card)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-                    .cornerRadius(16)
+                    .editorialCard(theme: th, cornerRadius: 16, elevated: false)
                 }
 
                 Spacer()
@@ -150,13 +148,16 @@ struct ReinforceView: View {
                     HStack(spacing: 3) {
                         GoogleIcon(name: "gicon_bolt", size: 13, color: th.success)
                         Text("連對 \(store.consecutiveCorrectCount)")
-                            .font(.caption.weight(.semibold))
+                            .font(th.indexTagFont(size: 11, weight: .bold))
                             .foregroundColor(th.success)
                     }
-                    .padding(.horizontal, 9)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(th.success.opacity(0.14))
-                    .cornerRadius(14)
+                    .background(Capsule().fill(th.successSoft))
+                    .overlay(
+                        Capsule()
+                            .stroke(th.isEditorial ? th.success.opacity(0.45) : Color.clear, lineWidth: 1)
+                    )
                 }
             }
             .padding(.horizontal)
@@ -170,13 +171,13 @@ struct ReinforceView: View {
             .padding(.horizontal)
 
             HStack {
-                Text("本輪已完成 \(store.sessionReviewedCount) 題")
+                Text("本輪 \(store.sessionReviewedCount) 題")
                 Spacer()
-                Text("今日目標 \(store.todayCompletedCount)/\(store.settings.dailyGoalTarget)")
+                Text("今日 \(store.todayCompletedCount)/\(store.settings.dailyGoalTarget)")
                 Spacer()
                 Text("待複習 \(store.dueCount)")
             }
-            .font(.caption2)
+            .font(th.indexTagFont(size: 11, weight: .medium))
             .foregroundColor(th.textSecondary)
             .padding(.horizontal)
         }
@@ -195,27 +196,25 @@ struct ReinforceView: View {
 
         return VStack(spacing: 12) {
             HStack(spacing: 6) {
-                Text(store.settings.reinforcePromptMode.rawValue)
-                    .font(.caption2.weight(.bold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .background(th.accent.opacity(0.14))
-                    .foregroundColor(th.accent)
-                    .cornerRadius(7)
+                EditorialIssueBadge(
+                    text: store.settings.reinforcePromptMode.rawValue,
+                    theme: th,
+                    tint: th.accent,
+                    softFill: th.slateSoft
+                )
 
-                Text("\(word.level) · \(word.category)")
-                    .font(.caption2.weight(.semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(lvlColor.opacity(0.12))
-                    .foregroundColor(lvlColor)
-                    .cornerRadius(6)
+                EditorialIssueBadge(
+                    text: "\(word.level) · \(word.category)",
+                    theme: th,
+                    tint: lvlColor,
+                    softFill: lvlColor.opacity(th.isEditorial ? 0.12 : 0.14)
+                )
 
                 Spacer()
 
                 if let best = prog.bestSpeakingAccuracy {
-                    Text("最高 \(best)%")
-                        .font(.caption2.weight(.medium))
+                    Text("BEST \(best)%")
+                        .font(th.indexTagFont(size: 11, weight: .bold))
                         .foregroundColor(th.success)
                 }
 
@@ -226,7 +225,7 @@ struct ReinforceView: View {
                     GoogleIcon(
                         name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
                         size: 18,
-                        color: store.isFavorite(word) ? th.accent : th.textSecondary
+                        color: store.isFavorite(word) ? th.primary : th.textSecondary
                     )
                 }
                 .buttonStyle(.plain)
@@ -236,7 +235,7 @@ struct ReinforceView: View {
 
             if isChinesePrompt {
                 Text(word.meaning)
-                    .font(.system(size: 32, weight: .bold))
+                    .font(th.editorialHeadingFont(size: 30, weight: .bold))
                     .foregroundColor(th.textPrimary)
                     .multilineTextAlignment(.center)
 
@@ -257,13 +256,13 @@ struct ReinforceView: View {
                 if revealFull {
                     VStack(spacing: 5) {
                         Text(word.korean)
-                            .font(.system(size: 38, weight: .bold))
+                            .font(.system(size: 38, weight: .black))
                             .foregroundColor(th.primary)
                             .multilineTextAlignment(.center)
 
                         if !word.romanization.isEmpty {
                             Text("[\(word.romanization)]")
-                                .font(.subheadline.monospaced().weight(.semibold))
+                                .font(th.indexTagFont(size: 15, weight: .semibold))
                                 .foregroundColor(th.primary)
                         }
 
@@ -284,13 +283,13 @@ struct ReinforceView: View {
                 }
             } else {
                 Text(word.korean)
-                    .font(.system(size: 42, weight: .bold))
+                    .font(.system(size: 44, weight: .black))
                     .foregroundColor(th.textPrimary)
                     .multilineTextAlignment(.center)
 
                 if hintShown && !revealFull && !word.romanization.isEmpty {
                     Text("[\(word.romanization)]")
-                        .font(.subheadline.monospaced().weight(.semibold))
+                        .font(th.indexTagFont(size: 15, weight: .semibold))
                         .foregroundColor(th.primary)
                 }
 
@@ -298,7 +297,7 @@ struct ReinforceView: View {
                     VStack(spacing: 5) {
                         if !word.romanization.isEmpty {
                             Text("[\(word.romanization)]")
-                                .font(.subheadline.monospaced().weight(.semibold))
+                                .font(th.indexTagFont(size: 15, weight: .semibold))
                                 .foregroundColor(th.primary)
                         }
                         if !word.pronunciationNote.isEmpty {
@@ -308,7 +307,7 @@ struct ReinforceView: View {
                                 .multilineTextAlignment(.center)
                         }
                         Text(word.meaning)
-                            .font(.title3.weight(.bold))
+                            .font(th.editorialHeadingFont(size: 22, weight: .bold))
                             .foregroundColor(th.success)
                             .multilineTextAlignment(.center)
                         if !word.definition.isEmpty {
@@ -321,6 +320,8 @@ struct ReinforceView: View {
                 }
             }
 
+            EditorialRuleDivider(theme: th)
+
             HStack(spacing: 10) {
                 if !revealFull {
                     Button {
@@ -329,7 +330,7 @@ struct ReinforceView: View {
                         }
                     } label: {
                         GoogleIconLabel(
-                            title: isChinesePrompt ? "首字提示" : "羅馬發音提示",
+                            title: isChinesePrompt ? "首字提示" : "羅馬拼音",
                             icon: "gicon_visibility",
                             size: 14
                         )
@@ -338,9 +339,13 @@ struct ReinforceView: View {
                         .padding(.vertical, 6)
                         .background(th.cardAlt)
                         .foregroundColor(th.textPrimary)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9)
+                                .stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1)
+                        )
                         .cornerRadius(9)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
 
                     Button {
                         AppHaptics.lightTap()
@@ -353,15 +358,19 @@ struct ReinforceView: View {
                         }
                         speech.speak(word.korean, rate: store.settings.ttsRate)
                     } label: {
-                        GoogleIconLabel(title: "忘記了 (看完整解析)", icon: "gicon_lightbulb", size: 14)
+                        GoogleIconLabel(title: "看完整解析", icon: "gicon_lightbulb", size: 14)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
-                            .background(th.warning.opacity(0.14))
+                            .background(th.warningSoft)
                             .foregroundColor(th.warning)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9)
+                                    .stroke(th.isEditorial ? th.warning.opacity(0.45) : Color.clear, lineWidth: 1)
+                            )
                             .cornerRadius(9)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                 }
 
                 if !isChinesePrompt || revealFull {
@@ -369,15 +378,18 @@ struct ReinforceView: View {
                         AppHaptics.lightTap()
                         speech.speak(word.korean, rate: store.settings.ttsRate)
                     } label: {
-                        GoogleIconLabel(title: "聽韓文發音", icon: "gicon_volume_up", size: 14)
-                            .font(.caption.weight(.semibold))
+                        GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 14)
+                            .font(.caption.weight(.bold))
                             .padding(.horizontal, 11)
                             .padding(.vertical, 6)
-                            .background(th.primary.opacity(0.12))
+                            .background(Capsule().fill(th.accentSoft))
                             .foregroundColor(th.primary)
-                            .cornerRadius(9)
+                            .overlay(
+                                Capsule()
+                                    .stroke(th.isEditorial ? th.primary.opacity(0.42) : Color.clear, lineWidth: 1)
+                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                 }
             }
 
@@ -391,10 +403,7 @@ struct ReinforceView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 205)
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 20).stroke(th.border, lineWidth: 1))
-        .cornerRadius(20)
-        .shadow(color: Color.black.opacity(th.preferredColorScheme == .dark ? 0.22 : 0.05), radius: 8, x: 0, y: 3)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
         .padding(.horizontal)
     }
 
@@ -455,11 +464,15 @@ struct ReinforceView: View {
                             .font(.subheadline.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(suggested == .again ? th.warning : th.success)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
+                            .editorialStampSurface(
+                                theme: th,
+                                background: suggested == .again ? th.warning : th.success,
+                                foreground: .white,
+                                cornerRadius: 12,
+                                showShadow: th.isEditorial
+                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                     HStack(spacing: 10) {
                         Button {
@@ -473,9 +486,10 @@ struct ReinforceView: View {
                                 .padding(.vertical, 8)
                                 .background(th.cardAlt)
                                 .foregroundColor(th.textPrimary)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1))
                                 .cornerRadius(10)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
 
                         if suggested == .again || suggested == .hard {
                             Button {
@@ -488,16 +502,15 @@ struct ReinforceView: View {
                                     .padding(.vertical, 8)
                                     .background(th.cardAlt)
                                     .foregroundColor(th.textPrimary)
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1))
                                     .cornerRadius(10)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                         }
                     }
                 }
                 .padding(14)
-                .background(th.card)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-                .cornerRadius(16)
+                .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
                 .padding(.horizontal)
             } else if revealedViaForgot {
                 HStack(spacing: 10) {
@@ -505,30 +518,32 @@ struct ReinforceView: View {
                         AppHaptics.lightTap()
                         store.submitReinforceReview(for: word, rating: .again)
                     } label: {
-                        Text("排入本輪重練，下一題")
+                        Text("排入重練，下一題")
                             .font(.subheadline.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(th.warning)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
+                            .editorialStampSurface(
+                                theme: th,
+                                background: th.warning,
+                                foreground: .white,
+                                cornerRadius: 12,
+                                showShadow: th.isEditorial
+                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                     Button {
                         AppHaptics.lightTap()
                         store.submitReinforceReview(for: word, rating: .good)
                     } label: {
                         Text("想起來了，下一題")
-                            .font(.subheadline.weight(.semibold))
+                            .font(.subheadline.weight(.bold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(th.card)
+                            .editorialCard(theme: th, cornerRadius: 12, elevated: false)
                             .foregroundColor(th.textPrimary)
-                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
-                            .cornerRadius(12)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 }
                 .padding(.horizontal)
             }
@@ -550,8 +565,11 @@ struct ReinforceView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .background(th.cardAlt)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(12)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: th.controlCornerRadius)
+                                .stroke(th.isEditorial ? th.inkBorder : th.border, lineWidth: th.tileLineWidth)
+                        )
+                        .cornerRadius(th.controlCornerRadius)
                         .focused($isChineseFieldFocused)
                         .submitLabel(.done)
                         .disabled(chineseQuizVerdict != nil)
@@ -562,6 +580,7 @@ struct ReinforceView: View {
                         }
 
                     if chineseQuizVerdict == nil {
+                        let empty = chineseInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         Button {
                             submitChineseAnswer(for: word)
                         } label: {
@@ -569,19 +588,21 @@ struct ReinforceView: View {
                                 .font(.subheadline.weight(.bold))
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 11)
-                                .background(chineseInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? th.chipBackground : th.primary)
-                                .foregroundColor(chineseInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? th.textSecondary : .white)
-                                .cornerRadius(12)
+                                .editorialStampSurface(
+                                    theme: th,
+                                    background: empty ? th.chipBackground : th.primary,
+                                    foreground: empty ? th.textSecondary : .white,
+                                    cornerRadius: th.controlCornerRadius,
+                                    showShadow: th.isEditorial && !empty
+                                )
                         }
-                        .buttonStyle(.plain)
-                        .disabled(chineseInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial && !empty))
+                        .disabled(empty)
                     }
                 }
             }
             .padding(14)
-            .background(th.card)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-            .cornerRadius(16)
+            .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
             .padding(.horizontal)
 
             if let isCorrect = chineseQuizVerdict {
@@ -594,7 +615,7 @@ struct ReinforceView: View {
                         )
                         VStack(alignment: .leading, spacing: 2) {
                             Text(revealedViaForgot ? "已展開完整字卡" : (isCorrect ? "回答正確" : "與詞義略有一致差"))
-                                .font(.subheadline.weight(.bold))
+                                .font(th.editorialHeadingFont(size: 16, weight: .bold))
                                 .foregroundColor(isCorrect ? th.success : th.warning)
                             Text("參考中文：\(word.meaning)")
                                 .font(.caption)
@@ -613,25 +634,28 @@ struct ReinforceView: View {
                                     .font(.subheadline.weight(.bold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
-                                    .background(th.success)
-                                    .foregroundColor(.white)
-                                    .cornerRadius(12)
+                                    .editorialStampSurface(
+                                        theme: th,
+                                        background: th.success,
+                                        foreground: .white,
+                                        cornerRadius: 12,
+                                        showShadow: th.isEditorial
+                                    )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                             Button {
                                 AppHaptics.lightTap()
                                 store.submitReinforceReview(for: word, rating: .hard)
                             } label: {
-                                Text("有點勉強 (明天複習)")
+                                Text("有點勉強 (明早複習)")
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 12)
-                                    .background(th.cardAlt)
+                                    .editorialCard(theme: th, cornerRadius: 12, backgroundColor: th.cardAlt, elevated: false)
                                     .foregroundColor(th.textPrimary)
-                                    .cornerRadius(12)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                         }
                     } else {
                         HStack(spacing: 10) {
@@ -639,15 +663,19 @@ struct ReinforceView: View {
                                 AppHaptics.lightTap()
                                 store.submitReinforceReview(for: word, rating: .again)
                             } label: {
-                                Text("排入本輪重練，下一題")
+                                Text("排入重練，下一題")
                                     .font(.subheadline.weight(.bold))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 12)
-                                    .background(th.warning)
-                                    .foregroundColor(.white)
-                                    .cornerRadius(12)
+                                    .editorialStampSurface(
+                                        theme: th,
+                                        background: th.warning,
+                                        foreground: .white,
+                                        cornerRadius: 12,
+                                        showShadow: th.isEditorial
+                                    )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                             Button {
                                 AppHaptics.lightTap()
@@ -657,18 +685,20 @@ struct ReinforceView: View {
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 12)
-                                    .background(th.cardAlt)
+                                    .editorialCard(theme: th, cornerRadius: 12, backgroundColor: th.cardAlt, elevated: false)
                                     .foregroundColor(th.textPrimary)
-                                    .cornerRadius(12)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                         }
                     }
                 }
                 .padding(14)
-                .background(th.card)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(isCorrect ? th.success.opacity(0.45) : th.warning.opacity(0.45), lineWidth: 1))
-                .cornerRadius(16)
+                .editorialCard(
+                    theme: th,
+                    cornerRadius: th.cardCornerRadius,
+                    borderColor: isCorrect ? th.success : th.warning,
+                    elevated: true
+                )
                 .padding(.horizontal)
             }
         }
@@ -702,7 +732,7 @@ struct ReinforceView: View {
             Spacer()
             GoogleIcon(name: "gicon_check_circle", size: 52, color: th.success)
             Text("本組記憶複習完成")
-                .font(.title2.weight(.bold))
+                .font(th.editorialHeadingFont(size: 22, weight: .bold))
                 .foregroundColor(th.textPrimary)
             Text("單字已依照記憶曲線排入下次複習時間。")
                 .font(.subheadline)
@@ -719,25 +749,27 @@ struct ReinforceView: View {
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .background(th.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(14)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: th.primary,
+                            foreground: .white,
+                            cornerRadius: 12,
+                            showShadow: th.isEditorial
+                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                 Button {
                     store.rebuildReinforceQueue()
                 } label: {
                     GoogleIconLabel(title: "繼續本級別記憶曲線練習", icon: "gicon_refresh", size: 16)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(th.card)
+                        .editorialCard(theme: th, cornerRadius: 12, elevated: false)
                         .foregroundColor(th.textPrimary)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(14)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
             }
             .padding(.horizontal, 24)
             Spacer()

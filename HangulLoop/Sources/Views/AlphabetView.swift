@@ -125,16 +125,41 @@ struct AlphabetView: View {
 
     private func chartContent(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("40 音圖鑑與真人發音")
+                        .font(th.editorialHeadingFont(size: 18, weight: .bold))
+                        .foregroundColor(th.textPrimary)
+                    Text("已啟用世宗學堂真人老師原聲 · 49 音")
+                        .font(th.indexTagFont(size: 11, weight: .semibold))
+                        .foregroundColor(th.success)
+                }
+                Spacer()
+                EditorialIssueBadge(
+                    text: "總覽圖鑑",
+                    theme: th,
+                    tint: th.primary,
+                    softFill: th.accentSoft
+                )
+            }
+            .padding(.horizontal)
+
             structureConceptCard(theme: th)
             selectedLetterCard(theme: th)
 
             ForEach(HangulLetterCategory.allCases) { category in
                 let items = HangulAlphabetData.allLetters.filter { $0.category == category }
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(category.rawValue)
-                        .font(.headline)
-                        .foregroundColor(th.textPrimary)
-                        .padding(.horizontal)
+                    HStack {
+                        Text(category.rawValue)
+                            .font(th.editorialHeadingFont(size: 17, weight: .bold))
+                            .foregroundColor(th.textPrimary)
+                        Spacer()
+                        Text("\(items.count) 音")
+                            .font(th.indexTagFont(size: 11, weight: .semibold))
+                            .foregroundColor(category.isVowel ? th.primary : th.accent)
+                    }
+                    .padding(.horizontal)
 
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
                         ForEach(items) { letter in
@@ -147,26 +172,30 @@ struct AlphabetView: View {
                                 VStack(spacing: 2) {
                                     Text(letter.symbol)
                                         .font(.system(size: 24, weight: .bold))
-                                    Text(letter.romanization)
-                                        .font(.caption2)
+                                    Text("[\(letter.romanization)]")
+                                        .font(th.indexTagFont(size: 10, weight: .medium))
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.7)
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
-                                .background(isSelected ? th.primary : th.card)
+                                .background(
+                                    RoundedRectangle(cornerRadius: th.tileRadius, style: .continuous)
+                                        .fill(isSelected ? th.primary : th.card)
+                                        .shadow(
+                                            color: (th.isEditorial && isSelected) ? th.editorialShadowColor : Color.clear,
+                                            radius: 0,
+                                            x: (th.isEditorial && isSelected) ? 2 : 0,
+                                            y: (th.isEditorial && isSelected) ? 2 : 0
+                                        )
+                                )
                                 .foregroundColor(isSelected ? .white : th.textPrimary)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .stroke(isSelected ? th.primary : th.border, lineWidth: 1)
-                                )
-                                .cornerRadius(12)
-                                .shadow(
-                                    color: Color.black.opacity(th.preferredColorScheme == .dark ? 0.16 : 0.04),
-                                    radius: 2, x: 0, y: 2
+                                    RoundedRectangle(cornerRadius: th.tileRadius, style: .continuous)
+                                        .stroke(isSelected ? (th.isEditorial ? th.inkBorder : th.primary) : th.inkBorder, lineWidth: isSelected ? 1.5 : th.tileLineWidth)
                                 )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                         }
                     }
                     .padding(.horizontal)
@@ -177,7 +206,11 @@ struct AlphabetView: View {
     }
 
     private func selectedLetterCard(theme th: AppThemePalette) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        let isVowel = selectedLetter.category.isVowel
+        let tagTint = isVowel ? th.primary : th.accent
+        let tagBg = isVowel ? th.accentSoft : th.slateSoft
+
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Button {
                     AppHaptics.lightTap()
@@ -185,28 +218,45 @@ struct AlphabetView: View {
                 } label: {
                     VStack(spacing: 3) {
                         Text(selectedLetter.symbol)
-                            .font(.system(size: 46, weight: .bold))
+                            .font(.system(size: 46, weight: .black))
                             .foregroundColor(th.textPrimary)
                         HStack(spacing: 4) {
-                            GoogleIcon(name: "gicon_volume_up", size: 13, color: th.primary)
+                            GoogleIcon(name: "gicon_volume_up", size: 12, color: th.primary)
                             Text(selectedLetter.sampleSyllable)
                         }
-                        .font(.caption2.weight(.semibold))
+                        .font(th.indexTagFont(size: 11, weight: .bold))
                         .foregroundColor(th.primary)
                     }
-                    .frame(width: 88, height: 88)
-                    .background(th.cardAlt)
-                    .cornerRadius(14)
+                    .frame(width: 90, height: 90)
+                    .editorialStampSurface(
+                        theme: th,
+                        background: th.accentSoft,
+                        foreground: th.textPrimary,
+                        cornerRadius: 14,
+                        showShadow: th.isEditorial
+                    )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        EditorialIssueBadge(
+                            text: isVowel ? "母音 · 元音" : "子音 · 輔音",
+                            theme: th,
+                            tint: tagTint,
+                            softFill: tagBg
+                        )
+                        Text("真人原聲")
+                            .font(th.indexTagFont(size: 10, weight: .bold))
+                            .foregroundColor(th.success)
+                    }
+
                     HStack(spacing: 8) {
                         Text(selectedLetter.letterName)
-                            .font(.headline)
+                            .font(th.editorialHeadingFont(size: 18, weight: .bold))
                             .foregroundColor(th.textPrimary)
                         Text("[\(selectedLetter.romanization)]")
-                            .font(.subheadline.monospaced())
+                            .font(th.indexTagFont(size: 14, weight: .bold))
                             .foregroundColor(th.primary)
                     }
                     Text(selectedLetter.structureTip)
@@ -231,12 +281,17 @@ struct AlphabetView: View {
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(th.warning.opacity(0.11))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.warning.opacity(0.28), lineWidth: 1))
-                .cornerRadius(10)
+                .background(
+                    RoundedRectangle(cornerRadius: th.controlCornerRadius, style: .continuous)
+                        .fill(th.warningSoft)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: th.controlCornerRadius, style: .continuous)
+                        .stroke(th.warning.opacity(0.35), lineWidth: 1)
+                )
             }
 
-            Divider()
+            EditorialRuleDivider(theme: th)
 
             HangulCanvasPad(
                 character: selectedLetter.symbol,
@@ -250,14 +305,13 @@ struct AlphabetView: View {
                     moveSelectedLetter(offset: -1)
                 } label: {
                     GoogleIconLabel(title: "上一個", icon: "gicon_chevron_left", size: 15)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.bold))
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(th.cardAlt)
+                        .editorialCard(theme: th, cornerRadius: 9, backgroundColor: th.cardAlt, elevated: false)
                         .foregroundColor(th.textPrimary)
-                        .cornerRadius(8)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
 
                 Spacer()
 
@@ -268,20 +322,17 @@ struct AlphabetView: View {
                         Text("下一個")
                         GoogleIcon(name: "gicon_chevron_right", size: 15)
                     }
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(th.cardAlt)
+                    .editorialCard(theme: th, cornerRadius: 9, backgroundColor: th.cardAlt, elevated: false)
                     .foregroundColor(th.textPrimary)
-                    .cornerRadius(8)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
             }
         }
-        .padding(14)
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-        .cornerRadius(16)
+        .padding(15)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
         .padding(.horizontal)
     }
 
@@ -363,10 +414,8 @@ struct AlphabetView: View {
                 }
             }
         }
-        .padding(12)
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-        .cornerRadius(14)
+        .padding(13)
+        .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
         .padding(.horizontal)
     }
 
@@ -378,15 +427,19 @@ struct AlphabetView: View {
             HStack(spacing: 3) {
                 GoogleIcon(name: "gicon_volume_up", size: 11, color: color)
                 Text(label)
-                    .font(.caption.weight(.semibold))
+                    .font(.caption.weight(.bold))
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .background(th.cardAlt)
             .foregroundColor(color)
-            .cornerRadius(7)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1)
+            )
+            .cornerRadius(8)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
     }
 
     // MARK: - 2. 拼字積木
@@ -420,17 +473,21 @@ struct AlphabetView: View {
                         speech.speak(composedSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                     } label: {
                         Text(composedSyllable)
-                            .font(.system(size: 64, weight: .bold))
+                            .font(.system(size: 64, weight: .black))
                             .frame(width: 112, height: 112)
-                            .background(th.primary.opacity(0.14))
-                            .foregroundColor(th.primary)
-                            .cornerRadius(18)
+                            .editorialStampSurface(
+                                theme: th,
+                                background: th.accentSoft,
+                                foreground: th.primary,
+                                cornerRadius: 16,
+                                showShadow: th.isEditorial
+                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                     VStack(alignment: .leading, spacing: 6) {
                         Text("組合讀音：[\(composedRomanization)]")
-                            .font(.headline.monospaced())
+                            .font(th.indexTagFont(size: 16, weight: .bold))
                             .foregroundColor(th.textPrimary)
                         let initSym = HangulAnalyzer.choseong[builderInitialIndex]
                         let medSym = HangulAnalyzer.jungseong[builderMedialIndex]
@@ -448,14 +505,12 @@ struct AlphabetView: View {
                 SpeechCheckPanel(targetText: composedSyllable, preferBundled40Pack: true)
             }
             .padding(14)
-            .background(th.card)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-            .cornerRadius(16)
+            .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
             .padding(.horizontal)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("1. 選初聲子音")
-                    .font(.subheadline.weight(.semibold))
+                    .font(th.editorialHeadingFont(size: 15, weight: .bold))
                     .foregroundColor(th.textPrimary)
                     .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
@@ -469,12 +524,12 @@ struct AlphabetView: View {
                                 .font(.title3.weight(.bold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
-                                .background(isSel ? th.primary : th.card)
+                                .background(isSel ? th.accent : th.card)
                                 .foregroundColor(isSel ? .white : th.textPrimary)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? th.primary : th.border, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(th.inkBorder, lineWidth: isSel ? 1.5 : th.tileLineWidth))
                                 .cornerRadius(8)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
                 }
                 .padding(.horizontal)
@@ -482,7 +537,7 @@ struct AlphabetView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("2. 選中聲母音")
-                    .font(.subheadline.weight(.semibold))
+                    .font(th.editorialHeadingFont(size: 15, weight: .bold))
                     .foregroundColor(th.textPrimary)
                     .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 6)], spacing: 6) {
@@ -498,10 +553,10 @@ struct AlphabetView: View {
                                 .padding(.vertical, 8)
                                 .background(isSel ? th.primary : th.card)
                                 .foregroundColor(isSel ? .white : th.textPrimary)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? th.primary : th.border, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(th.inkBorder, lineWidth: isSel ? 1.5 : th.tileLineWidth))
                                 .cornerRadius(8)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
                 }
                 .padding(.horizontal)
@@ -509,7 +564,7 @@ struct AlphabetView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("3. 選尾音收音 (받침)")
-                    .font(.subheadline.weight(.semibold))
+                    .font(th.editorialHeadingFont(size: 15, weight: .bold))
                     .foregroundColor(th.textPrimary)
                     .padding(.horizontal)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 78), spacing: 6)], spacing: 6) {
@@ -525,10 +580,10 @@ struct AlphabetView: View {
                                 .padding(.vertical, 8)
                                 .background(isSel ? th.primary : th.card)
                                 .foregroundColor(isSel ? .white : th.textPrimary)
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(isSel ? th.primary : th.border, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(th.inkBorder, lineWidth: isSel ? 1.5 : th.tileLineWidth))
                                 .cornerRadius(8)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
                 }
                 .padding(.horizontal)
@@ -542,14 +597,14 @@ struct AlphabetView: View {
     private func rulesContent(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("常見變音規則")
-                .font(.headline)
+                .font(th.editorialHeadingFont(size: 18, weight: .bold))
                 .foregroundColor(th.textPrimary)
                 .padding(.horizontal)
 
             ForEach(HangulAlphabetData.soundChangeRules) { rule in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(rule.title)
-                        .font(.subheadline.weight(.bold))
+                        .font(th.editorialHeadingFont(size: 15, weight: .bold))
                         .foregroundColor(th.primary)
                     Text(rule.ruleSummary)
                         .font(.subheadline)
@@ -568,28 +623,28 @@ struct AlphabetView: View {
                             speech.speak(rule.exampleWritten, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 14)
-                                .font(.caption.weight(.semibold))
+                                .font(.caption.weight(.bold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(th.primary.opacity(0.12))
+                                .background(Capsule().fill(th.accentSoft))
                                 .foregroundColor(th.primary)
-                                .cornerRadius(8)
+                                .overlay(
+                                    Capsule().stroke(th.isEditorial ? th.primary.opacity(0.4) : Color.clear, lineWidth: 1)
+                                )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
                 }
                 .padding(14)
-                .background(th.card)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-                .cornerRadius(14)
+                .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
                 .padding(.horizontal)
             }
 
-            Divider()
+            EditorialRuleDivider(theme: th)
                 .padding(.horizontal)
 
             Text("7 大收音（받침）代表音")
-                .font(.headline)
+                .font(th.editorialHeadingFont(size: 18, weight: .bold))
                 .foregroundColor(th.textPrimary)
                 .padding(.horizontal)
 
@@ -601,9 +656,12 @@ struct AlphabetView: View {
                             .font(.headline)
                             .foregroundColor(th.textPrimary)
                         Spacer()
-                        Text("代表音 \(rule.representative)")
-                            .font(.subheadline.monospaced().weight(.bold))
-                            .foregroundColor(th.primary)
+                        EditorialIssueBadge(
+                            text: "代表音 \(rule.representative)",
+                            theme: th,
+                            tint: th.accent,
+                            softFill: th.slateSoft
+                        )
                     }
                     Text(rule.soundTip)
                         .font(.subheadline)
@@ -617,20 +675,20 @@ struct AlphabetView: View {
                             speech.speak(wordOnly, rate: store.settings.ttsRate, preferBundled40Pack: true)
                         } label: {
                             GoogleIconLabel(title: "聽示範", icon: "gicon_volume_up", size: 14)
-                                .font(.caption.weight(.semibold))
+                                .font(.caption.weight(.bold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(th.primary.opacity(0.12))
+                                .background(Capsule().fill(th.accentSoft))
                                 .foregroundColor(th.primary)
-                                .cornerRadius(8)
+                                .overlay(
+                                    Capsule().stroke(th.isEditorial ? th.primary.opacity(0.4) : Color.clear, lineWidth: 1)
+                                )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
                 }
                 .padding(14)
-                .background(th.card)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-                .cornerRadius(14)
+                .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
                 .padding(.horizontal)
             }
         }
@@ -642,42 +700,44 @@ struct AlphabetView: View {
     private func quizContent(theme th: AppThemePalette) -> some View {
         VStack(spacing: 16) {
             HStack {
-                Text("連對：\(quizStreak)")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(th.textPrimary)
+                Text("STREAK · \(quizStreak)")
+                    .font(th.indexTagFont(size: 12, weight: .bold))
+                    .foregroundColor(th.primary)
                 Spacer()
                 Text("答對率：\(quizTotal == 0 ? 0 : Int((Double(quizCorrect) / Double(quizTotal) * 100).rounded()))% (\(quizCorrect)/\(quizTotal))")
-                    .font(.subheadline)
+                    .font(th.indexTagFont(size: 12, weight: .medium))
                     .foregroundColor(th.textSecondary)
             }
             .padding(.horizontal)
 
             VStack(spacing: 12) {
                 Text("聽聲音選出對應的韓文字母")
-                    .font(.headline)
+                    .font(th.editorialHeadingFont(size: 17, weight: .bold))
                     .foregroundColor(th.textPrimary)
 
                 Button {
                     speech.speak(quizTarget.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
                 } label: {
                     GoogleIconLabel(title: "播放題目發音", icon: "gicon_volume_up", size: 19)
-                        .font(.title3.weight(.semibold))
+                        .font(.title3.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
-                        .background(th.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(14)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: th.primary,
+                            foreground: .white,
+                            cornerRadius: 12,
+                            showShadow: th.isEditorial
+                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                 Text("分類提示：\(quizTarget.category.shortTitle)")
                     .font(.caption)
                     .foregroundColor(th.textSecondary)
             }
             .padding(16)
-            .background(th.card)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-            .cornerRadius(16)
+            .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
             .padding(.horizontal)
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
@@ -687,21 +747,24 @@ struct AlphabetView: View {
                     } label: {
                         VStack(spacing: 4) {
                             Text(option.symbol)
-                                .font(.system(size: 38, weight: .bold))
+                                .font(.system(size: 38, weight: .black))
                             if quizSelection != nil {
                                 Text("[\(option.romanization)] \(option.sampleSyllable)")
-                                    .font(.caption)
+                                    .font(th.indexTagFont(size: 11, weight: .medium))
                             }
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 20)
-                        .background(quizButtonBackground(option, theme: th))
+                        .editorialCard(
+                            theme: th,
+                            cornerRadius: th.cardCornerRadius,
+                            backgroundColor: quizButtonBackground(option, theme: th),
+                            elevated: true
+                        )
                         .foregroundColor(quizButtonForeground(option, theme: th))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(14)
                     }
                     .disabled(quizSelection != nil)
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 }
             }
             .padding(.horizontal)
@@ -710,11 +773,11 @@ struct AlphabetView: View {
                 VStack(spacing: 10) {
                     if selected.id == quizTarget.id {
                         Text("答對：\(quizTarget.symbol) [\(quizTarget.romanization)] — \(quizTarget.mandarinTip)")
-                            .font(.subheadline)
+                            .font(.subheadline.weight(.medium))
                             .foregroundColor(th.success)
                     } else {
                         Text("正確答案為 \(quizTarget.symbol) [\(quizTarget.romanization)] — \(quizTarget.mandarinTip)")
-                            .font(.subheadline)
+                            .font(.subheadline.weight(.medium))
                             .foregroundColor(th.danger)
                     }
 
@@ -725,11 +788,15 @@ struct AlphabetView: View {
                             .font(.headline)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
-                            .background(th.primary)
-                            .foregroundColor(.white)
-                            .cornerRadius(12)
+                            .editorialStampSurface(
+                                theme: th,
+                                background: th.primary,
+                                foreground: .white,
+                                cornerRadius: 12,
+                                showShadow: th.isEditorial
+                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 }
                 .padding(.horizontal)
             }
@@ -801,18 +868,17 @@ struct AlphabetView: View {
                         }
                     } label: {
                         Text(item.rawValue)
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.bold))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
-                            .background(isSelected ? th.primary : th.card)
+                            .background(Capsule().fill(isSelected ? th.primary : th.card))
                             .foregroundColor(isSelected ? .white : th.textPrimary)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 16)
-                                    .stroke(isSelected ? th.primary : th.border, lineWidth: 1)
+                                Capsule()
+                                    .stroke(isSelected ? (th.isEditorial ? th.inkBorder : th.primary) : th.inkBorder, lineWidth: isSelected ? 1.5 : th.tileLineWidth)
                             )
-                            .cornerRadius(16)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                 }
             }
             .padding(.horizontal)
@@ -826,7 +892,7 @@ struct AlphabetView: View {
         return VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("韓語的兩套數字系統")
-                    .font(.headline)
+                    .font(th.editorialHeadingFont(size: 17, weight: .bold))
                     .foregroundColor(th.textPrimary)
                 Text("固有詞用來數年齡、物品個數與「幾點鐘」；漢字詞源自中文讀音，用來報電話、金額、日期、樓層與「幾分鐘」。")
                     .font(.caption)
@@ -835,9 +901,7 @@ struct AlphabetView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(th.card)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-            .cornerRadius(14)
+            .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
             .padding(.horizontal)
 
             // 時間報時互動組合器（點數用固有詞 + 分鐘用漢字詞）
@@ -893,16 +957,14 @@ struct AlphabetView: View {
                         GoogleIcon(name: "gicon_volume_up", size: 22, color: th.primary)
                     }
                     .padding(12)
-                    .background(th.primary.opacity(0.08))
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.primary.opacity(0.25), lineWidth: 1))
+                    .background(th.accentSoft)
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.primary.opacity(0.35), lineWidth: 1))
                     .cornerRadius(12)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
             }
             .padding(14)
-            .background(th.card)
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-            .cornerRadius(16)
+            .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
             .padding(.horizontal)
 
             VStack(spacing: 8) {
@@ -970,9 +1032,7 @@ struct AlphabetView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(th.card)
-                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
-                    .cornerRadius(12)
+                    .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: false)
                 }
             }
             .padding(.horizontal)
@@ -989,7 +1049,7 @@ struct AlphabetView: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 5) {
                 Text(introTitle)
-                    .font(.headline)
+                    .font(th.editorialHeadingFont(size: 17, weight: .bold))
                     .foregroundColor(th.textPrimary)
                 Text(introBody)
                     .font(.caption)
@@ -998,9 +1058,7 @@ struct AlphabetView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(th.card)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-            .cornerRadius(14)
+            .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
             .padding(.horizontal)
 
             ForEach(items) { item in
@@ -1011,16 +1069,15 @@ struct AlphabetView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(item.title)
-                                .font(.subheadline.weight(.bold))
+                                .font(th.editorialHeadingFont(size: 15, weight: .bold))
                                 .foregroundColor(th.textPrimary)
                             Spacer()
-                            Text(item.tag)
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(th.primary.opacity(0.12))
-                                .foregroundColor(th.primary)
-                                .cornerRadius(6)
+                            EditorialIssueBadge(
+                                text: item.tag,
+                                theme: th,
+                                tint: th.accent,
+                                softFill: th.slateSoft
+                            )
                         }
 
                         if !item.subtitle.isEmpty {
@@ -1035,7 +1092,7 @@ struct AlphabetView: View {
                                     .font(.title3.weight(.bold))
                                     .foregroundColor(th.primary)
                                 Text("[\(item.romanization)]")
-                                    .font(.caption.monospaced())
+                                    .font(th.indexTagFont(size: 11, weight: .medium))
                                     .foregroundColor(th.textSecondary)
                                 Text(item.meaning)
                                     .font(.subheadline.weight(.medium))
@@ -1046,6 +1103,10 @@ struct AlphabetView: View {
                         }
                         .padding(10)
                         .background(th.cardAlt)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1)
+                        )
                         .cornerRadius(10)
 
                         if !item.tip.isEmpty {
@@ -1060,11 +1121,9 @@ struct AlphabetView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(th.card)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(th.border, lineWidth: 1))
-                    .cornerRadius(16)
+                    .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 .padding(.horizontal)
             }
         }

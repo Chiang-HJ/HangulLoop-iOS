@@ -32,11 +32,11 @@ struct HangulCanvasPad: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             ZStack {
-                RoundedRectangle(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: th.cardCornerRadius, style: .continuous)
                     .fill(th.cardAlt)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14)
-                            .stroke(th.border, lineWidth: 1)
+                        RoundedRectangle(cornerRadius: th.cardCornerRadius, style: .continuous)
+                            .stroke(th.inkBorder, lineWidth: th.tileLineWidth)
                     )
 
                 GeometryReader { geo in
@@ -94,12 +94,10 @@ struct HangulCanvasPad: View {
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(th.card)
+                        .editorialCard(theme: th, cornerRadius: 10, elevated: false)
                         .foregroundColor(completedStrokes.isEmpty ? th.textSecondary.opacity(0.45) : th.textPrimary)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(10)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                 .disabled(completedStrokes.isEmpty)
 
                 Button {
@@ -110,26 +108,28 @@ struct HangulCanvasPad: View {
                         .font(.caption.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(th.card)
+                        .editorialCard(theme: th, cornerRadius: 10, elevated: false)
                         .foregroundColor((completedStrokes.isEmpty && activeStroke.isEmpty) ? th.textSecondary.opacity(0.45) : th.textPrimary)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(10)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                 .disabled(completedStrokes.isEmpty && activeStroke.isEmpty)
 
                 Button {
                     onSpeak()
                 } label: {
                     GoogleIconLabel(title: "聽發音", icon: "gicon_volume_up", size: 15)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(th.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(10)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: th.primary,
+                            foreground: .white,
+                            cornerRadius: 10,
+                            showShadow: th.isEditorial
+                        )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
             }
         }
         .onChange(of: character) { _ in

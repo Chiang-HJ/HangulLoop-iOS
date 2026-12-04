@@ -24,7 +24,7 @@ struct WordMemoryAndHighlighterCard: View {
             // 1. Memory Technique
             if !word.memoryTip.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    GoogleIconLabel(title: "記憶方式", icon: "gicon_lightbulb", size: 14)
+                    GoogleIconLabel(title: "聯想記憶法", icon: "gicon_lightbulb", size: 14)
                         .font(.caption.weight(.bold))
                         .foregroundColor(th.warning)
 
@@ -33,14 +33,16 @@ struct WordMemoryAndHighlighterCard: View {
                         .foregroundColor(th.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(10)
+                .padding(11)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(th.warning.opacity(0.11))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10)
-                        .stroke(th.warning.opacity(0.28), lineWidth: 1)
+                .background(
+                    RoundedRectangle(cornerRadius: th.controlCornerRadius, style: .continuous)
+                        .fill(th.isEditorial ? th.accentSoft : th.warning.opacity(0.11))
                 )
-                .cornerRadius(10)
+                .overlay(
+                    RoundedRectangle(cornerRadius: th.controlCornerRadius, style: .continuous)
+                        .stroke(th.isEditorial ? th.primary.opacity(0.35) : th.warning.opacity(0.28), lineWidth: 1)
+                )
             }
 
             // 2. Color-Highlighted Example & Translation
@@ -49,7 +51,7 @@ struct WordMemoryAndHighlighterCard: View {
                     HStack {
                         GoogleIconLabel(title: "例句逐字對應", icon: "gicon_menu_book", size: 14)
                             .font(.caption.weight(.bold))
-                            .foregroundColor(th.primary)
+                            .foregroundColor(th.accent)
 
                         Spacer()
 
@@ -58,14 +60,17 @@ struct WordMemoryAndHighlighterCard: View {
                             onSpeak(word.exampleKorean)
                         } label: {
                             GoogleIconLabel(title: "朗讀例句", icon: "gicon_volume_up", size: 13)
-                                .font(.caption2.weight(.semibold))
+                                .font(.caption2.weight(.bold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(th.primary.opacity(0.14))
+                                .background(Capsule().fill(th.accentSoft))
                                 .foregroundColor(th.primary)
-                                .cornerRadius(8)
+                                .overlay(
+                                    Capsule()
+                                        .stroke(th.isEditorial ? th.primary.opacity(0.4) : Color.clear, lineWidth: 1)
+                                )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
 
                     if !word.tokenAlignments.isEmpty {
@@ -128,11 +133,11 @@ struct WordMemoryAndHighlighterCard: View {
                     if !word.grammarPattern.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
                             Text("句型")
-                                .font(.caption2.weight(.bold))
+                                .font(th.indexTagFont(size: 10, weight: .bold))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
-                                .background(th.primary.opacity(0.16))
-                                .foregroundColor(th.primary)
+                                .background(th.slateSoft)
+                                .foregroundColor(th.accent)
                                 .cornerRadius(5)
 
                             Text(word.grammarPattern)
@@ -143,10 +148,15 @@ struct WordMemoryAndHighlighterCard: View {
                         .padding(.top, 2)
                     }
                 }
-                .padding(11)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(th.cardAlt)
-                .cornerRadius(12)
+                .editorialCard(
+                    theme: th,
+                    cornerRadius: th.controlCornerRadius,
+                    backgroundColor: th.cardAlt,
+                    borderColor: th.subtleRule,
+                    elevated: false
+                )
             }
         }
     }

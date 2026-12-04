@@ -84,12 +84,12 @@ struct WordBankAudioBookBar: View {
                         .clipShape(Circle())
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("單字隨身聽（支援鎖屏背景播放）")
-                            .font(.caption.weight(.bold))
+                        Text("EP.\(String(format: "%02d", audioBook.currentEpisodeIndex + 1)) · 隨身聽（支援鎖屏）")
+                            .font(th.indexTagFont(size: 10, weight: .bold))
+                            .foregroundColor(th.primary)
+                        Text("韓文 \(store.settings.supertonicVoiceStyle) ＋ 中文 · \(filteredWords.count) 詞選輯")
+                            .font(th.editorialHeadingFont(size: 13, weight: .bold))
                             .foregroundColor(th.textPrimary)
-                        Text("韓文 \(store.settings.supertonicVoiceStyle) ＋ 中文意思 · 三種節奏 / 分類 / 定時")
-                            .font(.caption2)
-                            .foregroundColor(th.textSecondary)
                             .lineLimit(1)
                     }
 
@@ -113,11 +113,15 @@ struct WordBankAudioBookBar: View {
                                 .font(.caption2.weight(.bold))
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
-                                .background(th.primary)
-                                .foregroundColor(.white)
-                                .cornerRadius(10)
+                                .editorialStampSurface(
+                                    theme: th,
+                                    background: th.primary,
+                                    foreground: .white,
+                                    cornerRadius: 10,
+                                    showShadow: th.isEditorial
+                                )
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                     }
 
                     Button {
@@ -129,20 +133,16 @@ struct WordBankAudioBookBar: View {
                             .padding(.vertical, 6)
                             .background(th.cardAlt)
                             .foregroundColor(th.textPrimary)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1))
                             .cornerRadius(10)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
                 }
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(th.card)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(th.border, lineWidth: 1)
-        )
-        .cornerRadius(14)
+        .padding(.vertical, 10)
+        .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
     }
 }
 
@@ -431,9 +431,7 @@ struct WordAudioBookSheet: View {
             .pickerStyle(.segmented)
         }
         .padding()
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(th.border, lineWidth: 1))
-        .cornerRadius(18)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
     }
 
     // MARK: - Multi-Dimension Playlist Builder
@@ -663,17 +661,19 @@ struct WordAudioBookSheet: View {
                 .font(.subheadline.weight(.bold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(computedBasePool.isEmpty ? th.chipBackground : th.primary)
-                .foregroundColor(computedBasePool.isEmpty ? th.textSecondary : .white)
-                .cornerRadius(12)
+                .editorialStampSurface(
+                    theme: th,
+                    background: computedBasePool.isEmpty ? th.chipBackground : th.primary,
+                    foreground: computedBasePool.isEmpty ? th.textSecondary : .white,
+                    cornerRadius: 12,
+                    showShadow: th.isEditorial && !computedBasePool.isEmpty
+                )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial && !computedBasePool.isEmpty))
             .disabled(computedBasePool.isEmpty)
         }
         .padding()
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(th.border, lineWidth: 1))
-        .cornerRadius(18)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
     }
 
     // MARK: - Rhythm & Chinese Voice Settings
@@ -763,9 +763,7 @@ struct WordAudioBookSheet: View {
                 .foregroundColor(th.textSecondary)
         }
         .padding()
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(th.border, lineWidth: 1))
-        .cornerRadius(18)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
     }
 
     // MARK: - Current Episode Track List
@@ -853,9 +851,7 @@ struct WordAudioBookSheet: View {
             }
         }
         .padding()
-        .background(th.card)
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(th.border, lineWidth: 1))
-        .cornerRadius(18)
+        .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
     }
 
     // MARK: - Helpers

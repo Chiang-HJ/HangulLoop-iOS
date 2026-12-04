@@ -71,6 +71,7 @@ struct WordStudyView: View {
         let done = store.todayCompletedCount
         let ratio = min(1.0, Double(done) / Double(target))
         let remaining = max(0, target - done)
+        let streak = max(store.streakDays, store.todayCompletedCount > 0 ? 1 : 0)
 
         return HStack(spacing: 12) {
             ZStack {
@@ -78,45 +79,59 @@ struct WordStudyView: View {
                     .stroke(th.chipBackground, lineWidth: 5)
                 Circle()
                     .trim(from: 0, to: ratio)
-                    .stroke(ratio >= 1.0 ? th.success : th.primary, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .stroke(
+                        ratio >= 1.0 ? th.success : th.primary,
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round)
+                    )
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.35), value: ratio)
                 Text("\(done)/\(target)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                    .font(th.indexTagFont(size: 10, weight: .bold))
                     .foregroundColor(ratio >= 1.0 ? th.success : th.primary)
             }
-            .frame(width: 42, height: 42)
+            .frame(width: 44, height: 44)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("今日學習進度")
-                    .font(.subheadline.weight(.bold))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text("VOL.01 · \(store.settings.selectedLevel)")
+                        .font(th.indexTagFont(size: 10, weight: .bold))
+                        .foregroundColor(th.accent)
+                    Text("•")
+                        .font(.caption2)
+                        .foregroundColor(th.textSecondary)
+                    Text("今日詞彙手帳")
+                        .font(th.indexTagFont(size: 10, weight: .semibold))
+                        .foregroundColor(th.textSecondary)
+                }
+
+                Text(remaining == 0 ? "今日目標已達成" : "今日學習進度")
+                    .font(th.editorialHeadingFont(size: 16, weight: .bold))
                     .foregroundColor(th.textPrimary)
-                Text(remaining == 0 ? "已達成今日目標，可依節奏繼續複習" : "剩餘 \(remaining) 個單字完成今日目標")
+
+                Text(remaining == 0 ? "已完成 \(done) 個詞，可依節奏繼續加碼複習" : "尚餘 \(remaining) 個單字完成每日配額")
                     .font(.caption2)
                     .foregroundColor(th.textSecondary)
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             HStack(spacing: 4) {
-                GoogleIcon(name: "gicon_fire", size: 14, color: th.accent)
-                Text("\(max(store.streakDays, store.todayCompletedCount > 0 ? 1 : 0)) 天")
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(th.accent)
+                GoogleIcon(name: "gicon_fire", size: 13, color: th.primary)
+                Text("\(streak) 天")
+                    .font(th.indexTagFont(size: 11, weight: .bold))
+                    .foregroundColor(th.primary)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(th.accent.opacity(0.14))
-            .cornerRadius(14)
+            .background(Capsule().fill(th.accentSoft))
+            .overlay(
+                Capsule()
+                    .stroke(th.isEditorial ? th.primary.opacity(0.45) : Color.clear, lineWidth: 1)
+            )
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(th.card)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(th.border, lineWidth: 1)
-        )
-        .cornerRadius(14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .editorialCard(theme: th, cornerRadius: th.cardCornerRadius, elevated: true)
         .padding(.horizontal)
     }
 
@@ -147,13 +162,19 @@ struct WordStudyView: View {
                     HStack(spacing: 4) {
                         GoogleIcon(name: "gicon_school", size: 13, color: lvlColor)
                         Text(store.settings.selectedLevel)
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.bold))
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(lvlColor.opacity(0.14))
+                    .background(
+                        RoundedRectangle(cornerRadius: th.controlCornerRadius, style: .continuous)
+                            .fill(lvlColor.opacity(th.isEditorial ? 0.12 : 0.14))
+                    )
                     .foregroundColor(lvlColor)
-                    .cornerRadius(10)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: th.controlCornerRadius, style: .continuous)
+                            .stroke(th.isEditorial ? lvlColor.opacity(0.55) : Color.clear, lineWidth: 1.2)
+                    )
                 }
 
                 Menu {
@@ -171,16 +192,15 @@ struct WordStudyView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        GoogleIcon(name: "gicon_folder", size: 13, color: th.textSecondary)
+                        GoogleIcon(name: "gicon_folder", size: 13, color: th.accent)
                         Text(store.settings.selectedCategory)
                             .font(.caption.weight(.semibold))
                             .foregroundColor(th.textPrimary)
+                            .lineLimit(1)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(th.card)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.border, lineWidth: 1))
-                    .cornerRadius(10)
+                    .editorialCard(theme: th, cornerRadius: th.controlCornerRadius, elevated: false)
                 }
 
                 Spacer()
@@ -191,19 +211,20 @@ struct WordStudyView: View {
                         store.moveToPreviousStudyCard()
                     } label: {
                         GoogleIcon(name: "gicon_chevron_left", size: 16, color: th.textPrimary)
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 5)
-                            .background(th.card)
-                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(th.border, lineWidth: 1))
-                            .cornerRadius(8)
+                            .editorialCard(theme: th, cornerRadius: 8, elevated: false)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
                 }
 
                 if !store.studyBatch.isEmpty && !store.isStudyBatchCompleted {
-                    Text("\(store.studyBatchIndex + 1)/\(store.studyBatch.count)")
-                        .font(.caption.monospaced().weight(.bold))
+                    Text(String(format: "#%02d/%02d", store.studyBatchIndex + 1, store.studyBatch.count))
+                        .font(th.indexTagFont(size: 11, weight: .bold))
                         .foregroundColor(th.primary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(th.accentSoft))
                 }
 
                 Button {
@@ -211,18 +232,16 @@ struct WordStudyView: View {
                     store.loadNextStudyBatch(prioritizeUnlearned: true)
                 } label: {
                     HStack(spacing: 4) {
-                        GoogleIcon(name: "gicon_refresh", size: 14, color: th.primary)
+                        GoogleIcon(name: "gicon_refresh", size: 13, color: th.primary)
                         Text("換一組")
-                            .font(.caption.weight(.semibold))
+                            .font(.caption.weight(.bold))
                             .foregroundColor(th.primary)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(th.card)
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(th.border, lineWidth: 1))
-                    .cornerRadius(10)
+                    .editorialCard(theme: th, cornerRadius: th.controlCornerRadius, elevated: false)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
             }
         }
         .padding(.horizontal)
@@ -233,32 +252,39 @@ struct WordStudyView: View {
     private func studyCard(for word: VocabWord, theme th: AppThemePalette) -> some View {
         let lvlColor = th.levelColor(for: word.level)
         let swipeHintOpacity = min(1.0, abs(dragOffsetX) / 90.0)
+        let specimenIndex = String(format: "#%03d", store.studyBatchIndex + 1)
 
         return ZStack {
             VStack(spacing: 0) {
                 // Upper Zone: Card header (star button kept outside speak button to avoid nested Buttons)
                 VStack(spacing: 10) {
                     HStack(spacing: 8) {
-                        Text("\(word.level) · \(word.category)")
-                            .font(.caption2.weight(.bold))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(lvlColor.opacity(0.14))
-                            .foregroundColor(lvlColor)
-                            .cornerRadius(7)
+                        EditorialIssueBadge(
+                            text: "\(word.level) · \(word.category)",
+                            theme: th,
+                            tint: lvlColor,
+                            softFill: lvlColor.opacity(th.isEditorial ? 0.12 : 0.14)
+                        )
 
                         Spacer()
 
+                        Text(specimenIndex)
+                            .font(th.indexTagFont(size: 11, weight: .semibold))
+                            .foregroundColor(th.textSecondary)
+
                         HStack(spacing: 4) {
-                            GoogleIcon(name: "gicon_volume_up", size: 13, color: th.textSecondary)
+                            GoogleIcon(name: "gicon_volume_up", size: 12, color: th.accent)
                             Text(SupertonicModelManager.shared.isModelReady ? store.settings.supertonicVoiceStyle : "TTS")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundColor(th.textSecondary)
+                                .font(th.indexTagFont(size: 10, weight: .bold))
+                                .foregroundColor(th.accent)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(th.chipBackground)
-                        .cornerRadius(10)
+                        .background(Capsule().fill(th.slateSoft))
+                        .overlay(
+                            Capsule()
+                                .stroke(th.isEditorial ? th.accent.opacity(0.35) : Color.clear, lineWidth: 1)
+                        )
 
                         Button {
                             AppHaptics.selection()
@@ -267,7 +293,7 @@ struct WordStudyView: View {
                             GoogleIcon(
                                 name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
                                 size: 20,
-                                color: store.isFavorite(word) ? th.accent : th.textSecondary
+                                color: store.isFavorite(word) ? th.primary : th.textSecondary
                             )
                         }
                         .buttonStyle(.plain)
@@ -282,23 +308,23 @@ struct WordStudyView: View {
                         }
                     } label: {
                         VStack(spacing: 10) {
-                            Spacer(minLength: 6)
+                            Spacer(minLength: 8)
 
                             Text(word.korean)
-                                .font(.system(size: 44, weight: .bold))
+                                .font(.system(size: 46, weight: .black))
                                 .foregroundColor(th.textPrimary)
                                 .multilineTextAlignment(.center)
 
                             if showRomanization {
-                                VStack(spacing: 4) {
+                                VStack(spacing: 5) {
                                     if !word.romanization.isEmpty {
                                         Text("[\(word.romanization)]")
-                                            .font(.title3.monospaced().weight(.semibold))
+                                            .font(th.indexTagFont(size: 17, weight: .semibold))
                                             .foregroundColor(th.primary)
                                     }
                                     if !word.pronunciationNote.isEmpty {
                                         Text(word.pronunciationNote)
-                                            .font(.caption)
+                                            .font(.caption.weight(.medium))
                                             .foregroundColor(th.warning)
                                             .multilineTextAlignment(.center)
                                     }
@@ -306,33 +332,38 @@ struct WordStudyView: View {
                                 .transition(.opacity)
                             } else {
                                 HStack(spacing: 5) {
-                                    GoogleIcon(name: "gicon_volume_up", size: 13, color: th.textSecondary)
-                                    Text("點擊韓文播放發音與羅馬拼音")
-                                        .font(.caption)
-                                        .foregroundColor(th.textSecondary)
+                                    GoogleIcon(name: "gicon_volume_up", size: 13, color: th.primary)
+                                    Text("聽標準發音 · 看拼音")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(th.primary)
                                 }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .background(Capsule().fill(th.accentSoft))
+                                .overlay(
+                                    Capsule()
+                                        .stroke(th.isEditorial ? th.primary.opacity(0.4) : Color.clear, lineWidth: 1)
+                                )
                             }
 
                             Spacer(minLength: 8)
                         }
                         .padding(.horizontal, 18)
                         .padding(.bottom, 16)
-                        .frame(maxWidth: .infinity, minHeight: 150)
+                        .frame(maxWidth: .infinity, minHeight: 158)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
 
-                Rectangle()
-                    .fill(th.border)
-                    .frame(height: 1)
+                EditorialRuleDivider(theme: th)
                     .padding(.horizontal, 16)
 
                 // Lower Zone: Closed state is a tap Button; open state avoids outer onTapGesture so inner speak Button never gets swallowed
                 if isFlipped {
                     VStack(spacing: 12) {
                         Text(word.meaning)
-                            .font(.title2.weight(.bold))
+                            .font(th.editorialHeadingFont(size: 24, weight: .bold))
                             .foregroundColor(th.textPrimary)
                             .multilineTextAlignment(.center)
 
@@ -356,9 +387,13 @@ struct WordStudyView: View {
                             Text("收起中文與例句")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundColor(th.textSecondary)
-                                .padding(.vertical, 4)
-                                .padding(.horizontal, 12)
+                                .padding(.vertical, 5)
+                                .padding(.horizontal, 14)
                                 .background(th.cardAlt)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(th.isEditorial ? th.subtleRule : Color.clear, lineWidth: 1)
+                                )
                                 .cornerRadius(8)
                         }
                         .buttonStyle(.plain)
@@ -375,13 +410,13 @@ struct WordStudyView: View {
                         VStack(spacing: 12) {
                             Spacer(minLength: 18)
                             GoogleIcon(name: "gicon_touch_app", size: 22, color: th.textSecondary)
-                            Text("點擊此區查看中文與例句")
-                                .font(.subheadline.weight(.medium))
+                            Text("點擊此區翻閱中文與例句")
+                                .font(th.editorialHeadingFont(size: 15, weight: .semibold))
                                 .foregroundColor(th.textSecondary)
                             Spacer(minLength: 18)
-                            Text("左右滑動切換卡片 · 點擊韓文重複發音")
-                                .font(.caption2)
-                                .foregroundColor(th.textSecondary.opacity(0.8))
+                            Text("左右滑動切換卡片 · 點上方韓文重複發音")
+                                .font(th.indexTagFont(size: 10, weight: .medium))
+                                .foregroundColor(th.textSecondary.opacity(0.85))
                         }
                         .padding(18)
                         .frame(maxWidth: .infinity, minHeight: 185)
@@ -390,13 +425,7 @@ struct WordStudyView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .background(th.card)
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .stroke(th.border, lineWidth: 1)
-            )
-            .cornerRadius(22)
-            .shadow(color: Color.black.opacity(th.preferredColorScheme == .dark ? 0.25 : 0.06), radius: 10, x: 0, y: 4)
+            .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
             .overlay(
                 Group {
                     if abs(dragOffsetX) > 24 {
@@ -407,9 +436,13 @@ struct WordStudyView: View {
                                         .font(.caption.weight(.bold))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(th.success.opacity(0.9))
-                                        .foregroundColor(.white)
-                                        .cornerRadius(8)
+                                        .editorialStampSurface(
+                                            theme: th,
+                                            background: th.success,
+                                            foreground: .white,
+                                            cornerRadius: 8,
+                                            showShadow: false
+                                        )
                                     Spacer()
                                 } else {
                                     Spacer()
@@ -417,9 +450,13 @@ struct WordStudyView: View {
                                         .font(.caption.weight(.bold))
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(th.primary.opacity(0.9))
-                                        .foregroundColor(.white)
-                                        .cornerRadius(8)
+                                        .editorialStampSurface(
+                                            theme: th,
+                                            background: th.primary,
+                                            foreground: .white,
+                                            cornerRadius: 8,
+                                            showShadow: false
+                                        )
                                 }
                             }
                             Spacer()
@@ -472,7 +509,7 @@ struct WordStudyView: View {
     // MARK: - Bottom Controls
 
     private func bottomControls(theme th: AppThemePalette) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Button {
                 AppHaptics.lightTap()
                 if revealedViaForgot {
@@ -494,22 +531,22 @@ struct WordStudyView: View {
                     GoogleIcon(
                         name: revealedViaForgot ? "gicon_refresh" : "gicon_lightbulb",
                         size: 16,
-                        color: revealedViaForgot ? .white : th.warning
+                        color: revealedViaForgot ? .white : (th.isEditorial ? th.textPrimary : th.warning)
                     )
-                    Text(revealedViaForgot ? "下一張 (稍後重練)" : "忘記了")
+                    Text(revealedViaForgot ? "下一張 · 重練" : "沒記熟")
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.bold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(revealedViaForgot ? th.warning : th.warning.opacity(0.12))
-                .foregroundColor(revealedViaForgot ? .white : th.warning)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14)
-                        .stroke(th.warning.opacity(0.45), lineWidth: revealedViaForgot ? 0 : 1)
+                .editorialStampSurface(
+                    theme: th,
+                    background: revealedViaForgot ? th.warning : (th.isEditorial ? th.card : th.warning.opacity(0.12)),
+                    foreground: revealedViaForgot ? .white : (th.isEditorial ? th.textPrimary : th.warning),
+                    cornerRadius: 12,
+                    showShadow: th.isEditorial
                 )
-                .cornerRadius(14)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
             Button {
                 AppHaptics.lightTap()
@@ -519,14 +556,18 @@ struct WordStudyView: View {
                     Text(store.studyBatchIndex + 1 == store.studyBatch.count ? "完成這組" : (revealedViaForgot ? "還是記住了" : "記住了"))
                     GoogleIcon(name: "gicon_check", size: 16, color: .white)
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(.subheadline.weight(.bold))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(th.primary)
-                .foregroundColor(.white)
-                .cornerRadius(14)
+                .editorialStampSurface(
+                    theme: th,
+                    background: th.primary,
+                    foreground: .white,
+                    cornerRadius: 12,
+                    showShadow: th.isEditorial
+                )
             }
-            .buttonStyle(.plain)
+            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
         }
         .padding(.horizontal)
         .padding(.bottom, 10)
@@ -537,23 +578,28 @@ struct WordStudyView: View {
     private func batchCompletedView(theme th: AppThemePalette) -> some View {
         ScrollView {
             VStack(spacing: 16) {
-                GoogleIcon(name: "gicon_check_circle", size: 48, color: th.success)
+                GoogleIcon(name: "gicon_check_circle", size: 46, color: th.success)
                     .padding(.top, 12)
 
                 Text("完成這組 \(store.studyBatch.count) 個單字")
-                    .font(.title3.weight(.bold))
+                    .font(th.editorialHeadingFont(size: 20, weight: .bold))
                     .foregroundColor(th.textPrimary)
 
                 VStack(spacing: 8) {
-                    ForEach(store.studyBatch) { item in
-                        HStack {
+                    ForEach(Array(store.studyBatch.enumerated()), id: \.element.id) { idx, item in
+                        HStack(spacing: 10) {
+                            Text(String(format: "%02d", idx + 1))
+                                .font(th.indexTagFont(size: 11, weight: .bold))
+                                .foregroundColor(th.textSecondary)
+                                .frame(width: 24, alignment: .leading)
+
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.korean)
                                     .font(.headline)
                                     .foregroundColor(th.textPrimary)
                                 if !item.romanization.isEmpty {
                                     Text("[\(item.romanization)]")
-                                        .font(.caption2.monospaced())
+                                        .font(th.indexTagFont(size: 11, weight: .medium))
                                         .foregroundColor(th.textSecondary)
                                 }
                             }
@@ -567,16 +613,15 @@ struct WordStudyView: View {
                             Button {
                                 speech.speak(item.korean, rate: store.settings.ttsRate)
                             } label: {
-                                GoogleIcon(name: "gicon_volume_up", size: 18, color: th.primary)
-                                    .padding(6)
+                                GoogleIcon(name: "gicon_volume_up", size: 17, color: th.primary)
+                                    .padding(7)
+                                    .background(Circle().fill(th.accentSoft))
                             }
                             .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
-                        .background(th.card)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(12)
+                        .editorialCard(theme: th, cornerRadius: th.tileRadius, elevated: false)
                     }
                 }
                 .padding(.horizontal)
@@ -592,11 +637,15 @@ struct WordStudyView: View {
                         .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 13)
-                        .background(th.primary)
-                        .foregroundColor(.white)
-                        .cornerRadius(14)
+                        .editorialStampSurface(
+                            theme: th,
+                            background: th.primary,
+                            foreground: .white,
+                            cornerRadius: 12,
+                            showShadow: th.isEditorial
+                        )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                     Button {
                         store.loadNextStudyBatch(prioritizeUnlearned: true)
@@ -605,15 +654,13 @@ struct WordStudyView: View {
                             GoogleIcon(name: "gicon_chevron_right", size: 16, color: th.textPrimary)
                             Text("繼續下一組 \(store.settings.studyBatchSize) 個單字")
                         }
-                        .font(.subheadline.weight(.semibold))
+                        .font(.subheadline.weight(.bold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
-                        .background(th.card)
+                        .editorialCard(theme: th, cornerRadius: 12, elevated: false)
                         .foregroundColor(th.textPrimary)
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(th.border, lineWidth: 1))
-                        .cornerRadius(14)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
 
                     Button {
                         store.replayCurrentStudyBatch()
