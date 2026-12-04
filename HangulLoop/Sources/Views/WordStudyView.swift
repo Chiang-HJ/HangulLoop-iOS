@@ -587,98 +587,106 @@ struct WordStudyView: View {
 
                 VStack(spacing: 8) {
                     ForEach(Array(store.studyBatch.enumerated()), id: \.element.id) { idx, item in
-                        HStack(spacing: 10) {
-                            Text(String(format: "%02d", idx + 1))
-                                .font(th.indexTagFont(size: 11, weight: .bold))
-                                .foregroundColor(th.textSecondary)
-                                .frame(width: 24, alignment: .leading)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.korean)
-                                    .font(.headline)
-                                    .foregroundColor(th.textPrimary)
-                                if !item.romanization.isEmpty {
-                                    Text("[\(item.romanization)]")
-                                        .font(th.indexTagFont(size: 11, weight: .medium))
-                                        .foregroundColor(th.textSecondary)
-                                }
-                            }
-                            Spacer()
-                            Text(item.meaning)
-                                .font(.subheadline)
-                                .foregroundColor(th.textSecondary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.trailing)
-
-                            Button {
-                                speech.speak(item.korean, rate: store.settings.ttsRate)
-                            } label: {
-                                GoogleIcon(name: "gicon_volume_up", size: 17, color: th.primary)
-                                    .padding(7)
-                                    .background(Circle().fill(th.accentSoft))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 9)
-                        .editorialCard(theme: th, cornerRadius: th.tileRadius, elevated: false)
+                        batchCompletedRow(index: idx, item: item, theme: th)
                     }
                 }
                 .padding(.horizontal)
 
-                VStack(spacing: 10) {
-                    Button {
-                        store.startBatchReinforce(words: store.studyBatch)
-                    } label: {
-                        HStack(spacing: 6) {
-                            GoogleIcon(name: "gicon_mic", size: 17, color: .white)
-                            Text("用這 \(store.studyBatch.count) 個字進行強化練習")
-                        }
-                        .font(.subheadline.weight(.bold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 13)
-                        .editorialStampSurface(
-                            theme: th,
-                            background: th.primary,
-                            foreground: .white,
-                            cornerRadius: 12,
-                            showShadow: th.isEditorial
-                        )
-                    }
-                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
-
-                    Button {
-                        store.loadNextStudyBatch(prioritizeUnlearned: true)
-                    } label: {
-                        HStack(spacing: 6) {
-                            GoogleIcon(name: "gicon_chevron_right", size: 16, color: th.textPrimary)
-                            Text("繼續下一組 \(store.settings.studyBatchSize) 個單字")
-                        }
-                        .font(.subheadline.weight(.bold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .editorialCard(theme: th, cornerRadius: 12, elevated: false)
-                        .foregroundColor(th.textPrimary)
-                    }
-                    .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
-
-                    Button {
-                        store.replayCurrentStudyBatch()
-                    } label: {
-                        HStack(spacing: 6) {
-                            GoogleIcon(name: "gicon_refresh", size: 15, color: th.textSecondary)
-                            Text("再瀏覽一次這組")
-                        }
-                        .font(.caption.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .foregroundColor(th.textSecondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal)
+                batchCompletedActions(theme: th)
             }
             .padding(.bottom, 20)
         }
+    }
+
+    private func batchCompletedRow(index idx: Int, item: VocabWord, theme th: AppThemePalette) -> some View {
+        HStack(spacing: 10) {
+            Text(String(format: "%02d", idx + 1))
+                .font(th.indexTagFont(size: 11, weight: .bold))
+                .foregroundColor(th.textSecondary)
+                .frame(width: 24, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.korean)
+                    .font(.headline)
+                    .foregroundColor(th.textPrimary)
+                if !item.romanization.isEmpty {
+                    Text("[\(item.romanization)]")
+                        .font(th.indexTagFont(size: 11, weight: .medium))
+                        .foregroundColor(th.textSecondary)
+                }
+            }
+            Spacer()
+            Text(item.meaning)
+                .font(.subheadline)
+                .foregroundColor(th.textSecondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.trailing)
+
+            Button {
+                speech.speak(item.korean, rate: store.settings.ttsRate)
+            } label: {
+                GoogleIcon(name: "gicon_volume_up", size: 17, color: th.primary)
+                    .padding(7)
+                    .background(Circle().fill(th.accentSoft))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .editorialCard(theme: th, cornerRadius: th.tileRadius, elevated: false)
+    }
+
+    private func batchCompletedActions(theme th: AppThemePalette) -> some View {
+        VStack(spacing: 10) {
+            Button {
+                store.startBatchReinforce(words: store.studyBatch)
+            } label: {
+                HStack(spacing: 6) {
+                    GoogleIcon(name: "gicon_mic", size: 17, color: .white)
+                    Text("用這 \(store.studyBatch.count) 個字進行強化練習")
+                }
+                .font(.subheadline.weight(.bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .editorialStampSurface(
+                    theme: th,
+                    background: th.primary,
+                    foreground: .white,
+                    cornerRadius: 12,
+                    showShadow: th.isEditorial
+                )
+            }
+            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+
+            Button {
+                store.loadNextStudyBatch(prioritizeUnlearned: true)
+            } label: {
+                HStack(spacing: 6) {
+                    GoogleIcon(name: "gicon_chevron_right", size: 16, color: th.textPrimary)
+                    Text("繼續下一組 \(store.settings.studyBatchSize) 個單字")
+                }
+                .font(.subheadline.weight(.bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .editorialCard(theme: th, cornerRadius: 12, elevated: false)
+                .foregroundColor(th.textPrimary)
+            }
+            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial))
+
+            Button {
+                store.replayCurrentStudyBatch()
+            } label: {
+                HStack(spacing: 6) {
+                    GoogleIcon(name: "gicon_refresh", size: 15, color: th.textSecondary)
+                    Text("再瀏覽一次這組")
+                }
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .foregroundColor(th.textSecondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal)
     }
 }

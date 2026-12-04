@@ -125,84 +125,95 @@ struct AlphabetView: View {
 
     private func chartContent(theme th: AppThemePalette) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("40 音圖鑑與真人發音")
-                        .font(th.editorialHeadingFont(size: 18, weight: .bold))
-                        .foregroundColor(th.textPrimary)
-                    Text("已啟用世宗學堂真人老師原聲 · 49 音")
-                        .font(th.indexTagFont(size: 11, weight: .semibold))
-                        .foregroundColor(th.success)
-                }
-                Spacer()
-                EditorialIssueBadge(
-                    text: "總覽圖鑑",
-                    theme: th,
-                    tint: th.primary,
-                    softFill: th.accentSoft
-                )
-            }
-            .padding(.horizontal)
-
+            chartEditorialMasthead(theme: th)
             structureConceptCard(theme: th)
             selectedLetterCard(theme: th)
 
             ForEach(HangulLetterCategory.allCases) { category in
-                let items = HangulAlphabetData.allLetters.filter { $0.category == category }
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(category.rawValue)
-                            .font(th.editorialHeadingFont(size: 17, weight: .bold))
-                            .foregroundColor(th.textPrimary)
-                        Spacer()
-                        Text("\(items.count) 音")
-                            .font(th.indexTagFont(size: 11, weight: .semibold))
-                            .foregroundColor(category.isVowel ? th.primary : th.accent)
-                    }
-                    .padding(.horizontal)
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
-                        ForEach(items) { letter in
-                            let isSelected = selectedLetter.id == letter.id
-                            Button {
-                                AppHaptics.selection()
-                                selectedLetter = letter
-                                speech.speak(letter.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
-                            } label: {
-                                VStack(spacing: 2) {
-                                    Text(letter.symbol)
-                                        .font(.system(size: 24, weight: .bold))
-                                    Text("[\(letter.romanization)]")
-                                        .font(th.indexTagFont(size: 10, weight: .medium))
-                                        .lineLimit(1)
-                                        .minimumScaleFactor(0.7)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
-                                .background(
-                                    RoundedRectangle(cornerRadius: th.tileRadius, style: .continuous)
-                                        .fill(isSelected ? th.primary : th.card)
-                                        .shadow(
-                                            color: (th.isEditorial && isSelected) ? th.editorialShadowColor : Color.clear,
-                                            radius: 0,
-                                            x: (th.isEditorial && isSelected) ? 2 : 0,
-                                            y: (th.isEditorial && isSelected) ? 2 : 0
-                                        )
-                                )
-                                .foregroundColor(isSelected ? .white : th.textPrimary)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: th.tileRadius, style: .continuous)
-                                        .stroke(isSelected ? (th.isEditorial ? th.inkBorder : th.primary) : th.inkBorder, lineWidth: isSelected ? 1.5 : th.tileLineWidth)
-                                )
-                            }
-                            .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
-                        }
-                    }
-                    .padding(.horizontal)
-                }
+                alphabetCategorySection(for: category, theme: th)
             }
         }
         .padding(.vertical, 12)
+    }
+
+    private func chartEditorialMasthead(theme th: AppThemePalette) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("40 音圖鑑與真人發音")
+                    .font(th.editorialHeadingFont(size: 18, weight: .bold))
+                    .foregroundColor(th.textPrimary)
+                Text("已啟用世宗學堂真人老師原聲 · 49 音")
+                    .font(th.indexTagFont(size: 11, weight: .semibold))
+                    .foregroundColor(th.success)
+            }
+            Spacer()
+            EditorialIssueBadge(
+                text: "總覽圖鑑",
+                theme: th,
+                tint: th.primary,
+                softFill: th.accentSoft
+            )
+        }
+        .padding(.horizontal)
+    }
+
+    private func alphabetCategorySection(for category: HangulLetterCategory, theme th: AppThemePalette) -> some View {
+        let items = HangulAlphabetData.allLetters.filter { $0.category == category }
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(category.rawValue)
+                    .font(th.editorialHeadingFont(size: 17, weight: .bold))
+                    .foregroundColor(th.textPrimary)
+                Spacer()
+                Text("\(items.count) 音")
+                    .font(th.indexTagFont(size: 11, weight: .semibold))
+                    .foregroundColor(category.isVowel ? th.primary : th.accent)
+            }
+            .padding(.horizontal)
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+                ForEach(items) { letter in
+                    alphabetLetterTile(for: letter, theme: th)
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func alphabetLetterTile(for letter: HangulLetter, theme th: AppThemePalette) -> some View {
+        let isSelected = selectedLetter.id == letter.id
+        let fillColor: Color = isSelected ? th.primary : th.card
+        let strokeColor: Color = isSelected ? (th.isEditorial ? th.inkBorder : th.primary) : th.inkBorder
+        let strokeWidth: CGFloat = isSelected ? 1.5 : th.tileLineWidth
+        let tileShadow: Color = (th.isEditorial && isSelected) ? th.editorialShadowColor : Color.clear
+        let shadowOffset: CGFloat = (th.isEditorial && isSelected) ? 2 : 0
+        let tileShape = RoundedRectangle(cornerRadius: th.tileRadius, style: .continuous)
+
+        return Button {
+            AppHaptics.selection()
+            selectedLetter = letter
+            speech.speak(letter.sampleSyllable, rate: store.settings.ttsRate, preferBundled40Pack: true)
+        } label: {
+            VStack(spacing: 2) {
+                Text(letter.symbol)
+                    .font(.system(size: 24, weight: .bold))
+                Text("[\(letter.romanization)]")
+                    .font(th.indexTagFont(size: 10, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(
+                tileShape
+                    .fill(fillColor)
+                    .shadow(color: tileShadow, radius: 0, x: shadowOffset, y: shadowOffset)
+            )
+            .foregroundColor(isSelected ? .white : th.textPrimary)
+            .overlay(tileShape.stroke(strokeColor, lineWidth: strokeWidth))
+        }
+        .buttonStyle(EditorialTactileButtonStyle(enabled: th.isEditorial, pressOffset: 1))
     }
 
     private func selectedLetterCard(theme th: AppThemePalette) -> some View {
