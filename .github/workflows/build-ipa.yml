@@ -30,6 +30,7 @@ jobs:
 
       - name: Build unsigned iOS app
         run: |
+          set +e
           xcodebuild build \
             -project HangulLoop.xcodeproj \
             -scheme HangulLoop \
@@ -39,7 +40,42 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            SYMROOT="$PWD/build"
+            SYMROOT="$PWD/build" 2>&1 | tee xcodebuild.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            python3 - <<'PY'
+          import pathlib, re
+          log_path = pathlib.Path("xcodebuild.log")
+          if log_path.exists():
+              lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+              matched = []
+              for i, line in enumerate(lines):
+                  if re.search(r'(?:^|\s|:\d+:)(?:fatal )?error:', line, re.I) or 'BUILD FAILED' in line or 'Command SwiftCompile failed' in line:
+                      snippet = line.strip()
+                      if i + 1 < len(lines) and lines[i + 1].strip() and not re.search(r':\d+:', lines[i + 1]):
+                          snippet += " | " + lines[i + 1].strip()
+                      matched.append(snippet)
+              seen = set()
+              emitted = 0
+              for msg in matched:
+                  if msg in seen:
+                      continue
+                  seen.add(msg)
+                  safe = msg.replace("%", "%25").replace("\r", "").replace("\n", " ")[:1800]
+                  print(f"::error::{safe}")
+                  emitted += 1
+                  if emitted >= 35:
+                      break
+              if emitted == 0:
+                  tail = " | ".join(l.strip() for l in lines[-25:] if l.strip())
+                  safe_tail = tail.replace("%", "%25").replace("\r", "").replace("\n", " ")[:3500]
+                  print(f"::error::xcodebuild failed ({len(lines)} lines). Tail: {safe_tail}")
+          PY
+            rm -f xcodebuild.log
+            exit "$BUILD_STATUS"
+          fi
+          rm -f xcodebuild.log
 
       - name: Package Payload IPA
         run: |
