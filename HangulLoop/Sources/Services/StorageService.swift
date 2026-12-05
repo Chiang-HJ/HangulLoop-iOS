@@ -114,7 +114,9 @@ final class StorageService {
         encoder.outputFormatting = [.prettyPrinted]
         guard let encoded = try? encoder.encode(payload) else { return false }
         do {
-            try encoded.write(to: todayWidgetFileURL, options: .atomic)
+            // Overwrite in-place when the file already exists so single-file Scriptable bookmarks keep the same inode.
+            let writeOptions: Data.WritingOptions = todayWidgetFileExists ? [] : [.atomic]
+            try encoded.write(to: todayWidgetFileURL, options: writeOptions)
             return true
         } catch {
             return false
@@ -129,6 +131,12 @@ final class StorageService {
         decoder.dateDecodingStrategy = .iso8601
         if let decoded = try? decoder.decode(PersistedLearningData.self, from: data) {
             return decoded
+        }
+        // Preserve corrupted file as a safety backup instead of letting the next save silently wipe it.
+        if !data.isEmpty {
+            let backupURL = dataFileURL.deletingLastPathComponent()
+                .appendingPathComponent("hangulloop_learning_data.corrupt.bak")
+            try? data.write(to: backupURL, options: .atomic)
         }
         return PersistedLearningData(customWords: [], progressByWordID: [:])
     }

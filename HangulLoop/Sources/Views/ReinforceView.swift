@@ -67,6 +67,11 @@ struct ReinforceView: View {
                 resetQuestionState()
                 autoSpeakReinforcePromptIfNeeded()
             }
+            .onChange(of: store.reinforceTurnToken) { _ in
+                resetQuestionState()
+                lastAutoSpokenID = nil
+                autoSpeakReinforcePromptIfNeeded()
+            }
             .onChange(of: store.settings.reinforcePromptMode) { _ in
                 resetQuestionState()
                 autoSpeakReinforcePromptIfNeeded()
@@ -615,7 +620,7 @@ struct ReinforceView: View {
 
                     Button {
                         AppHaptics.lightTap()
-                        store.submitReinforceReview(for: word, rating: suggested, usedHint: hintShown || usedAudioHint)
+                        store.submitReinforceReview(for: word, rating: suggested, usedHint: hintShown || usedAudioHint || revealedViaForgot)
                     } label: {
                         Text(suggested == .again ? "排入重練，下一題" : "確認紀錄，下一題")
                             .font(.subheadline.weight(.bold))
@@ -651,7 +656,7 @@ struct ReinforceView: View {
                         if suggested == .again || suggested == .hard {
                             Button {
                                 AppHaptics.lightTap()
-                                store.submitReinforceReview(for: word, rating: .good, usedHint: hintShown || usedAudioHint)
+                                store.submitReinforceReview(for: word, rating: .good, usedHint: hintShown || usedAudioHint || revealedViaForgot)
                             } label: {
                                 GoogleIconLabel(title: "手動標記記得", icon: "gicon_thumb_up", size: 15)
                                     .font(.caption.weight(.semibold))

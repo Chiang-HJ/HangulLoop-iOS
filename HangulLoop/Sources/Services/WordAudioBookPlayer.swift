@@ -130,6 +130,7 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         guard !newEpisodes[safeEp].isEmpty else { return }
 
         stopStepExecutionOnly()
+        stopForegroundSpeechIfActive()
 
         self.episodes = newEpisodes
         self.currentEpisodeIndex = safeEp
@@ -152,6 +153,7 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
         currentIndex = 0
         episodeTitle = formatEpisodeTitle(epIndex: episodeIndex, total: episodes.count, count: queue.count)
         if autoPlay {
+            stopForegroundSpeechIfActive()
             activateBackgroundAudioSession()
             isPlaying = true
             isPaused = false
@@ -190,10 +192,16 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
     func resume() {
         guard !queue.isEmpty else { return }
         if isPlaying { return }
+        stopForegroundSpeechIfActive()
         activateBackgroundAudioSession()
         isPlaying = true
         isPaused = false
         playCurrentWordFromStart()
+    }
+
+    private func stopForegroundSpeechIfActive() {
+        SupertonicPlaybackController.shared.stop()
+        NotificationCenter.default.post(name: .hangulLoopStopForegroundSpeech, object: nil)
     }
 
     func stopAndClear() {
@@ -565,7 +573,10 @@ final class WordAudioBookPlayer: NSObject, ObservableObject, AVAudioPlayerDelega
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        // Explicit cancellation rotates stepGeneration, so nothing extra needed here
+        Task { @MainActor [weak self] in
+            guard let self = self, self.synthesizer === synthesizer, self.isPlaying else { return }
+            self.pause()
+        }
     }
 
     // MARK: - Background Session, Lock Screen & Interruptions

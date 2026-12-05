@@ -20,9 +20,15 @@ final class LearningStore: ObservableObject {
         }
     }
 
-    @Published private(set) var topikWords: [VocabWord] = []
+    @Published private(set) var topikWords: [VocabWord] = [] {
+        didSet { rebuildAllWordsCache() }
+    }
     @Published private(set) var isVocabularyLoaded: Bool = false
-    @Published private(set) var customWords: [VocabWord] = []
+    @Published private(set) var customWords: [VocabWord] = [] {
+        didSet { rebuildAllWordsCache() }
+    }
+    private(set) var allWords: [VocabWord] = StarterVocabulary.builtInWords
+    private var cachedLevelCounts: [String: Int] = [:]
     @Published private(set) var progressMap: [String: WordProgress] = [:]
     @Published private(set) var favoriteWordIDs: Set<String> = []
     @Published private(set) var todayStudiedWordIDs: Set<String> = []
@@ -53,10 +59,12 @@ final class LearningStore: ObservableObject {
     @Published var studyBatch: [VocabWord] = []
     @Published var studyBatchIndex: Int = 0
     @Published var isStudyBatchCompleted: Bool = false
+    @Published private(set) var studyCardReplayToken: Int = 0
 
     // 強化記憶練習佇列
     @Published var reinforceQueue: [VocabWord] = []
     @Published var reinforceIndex: Int = 0
+    @Published private(set) var reinforceTurnToken: Int = 0
     @Published var reinforceScopeLabel: String = "全庫記憶曲線"
     @Published var sessionReviewedCount: Int = 0
     @Published var isBatchDrillFinished: Bool = false
@@ -75,8 +83,11 @@ final class LearningStore: ObservableObject {
         self.todayCompletedCount = data.todayCompletedCount
         self.streakDays = data.streakDays
         self.lastActiveDateKey = data.lastActiveDateKey
-        refreshDailyRollover()
-        seedTodayStudiedIfNeeded()
+        rebuildAllWordsCache()
+        let rolledOver = refreshDailyRollover()
+        if rolledOver {
+            persist()
+        }
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()
         if !storage.todayWidgetFileExists {
@@ -92,7 +103,6 @@ final class LearningStore: ObservableObject {
                 guard let self = self else { return }
                 self.topikWords = loaded
                 self.isVocabularyLoaded = true
-                self.seedTodayStudiedIfNeeded()
                 if self.studyBatch.isEmpty || (self.settings.selectedLevel != "入門精選" && self.settings.selectedLevel != "自訂單字") {
                     self.loadNextStudyBatch(prioritizeUnlearned: true)
                 }
@@ -104,8 +114,14 @@ final class LearningStore: ObservableObject {
         }
     }
 
-    var allWords: [VocabWord] {
-        StarterVocabulary.builtInWords + topikWords + customWords
+    private func rebuildAllWordsCache() {
+        let combined = StarterVocabulary.builtInWords + topikWords + customWords
+        allWords = combined
+        var counts: [String: Int] = ["全部": combined.count]
+        for word in combined {
+            counts[word.level, default: 0] += 1
+        }
+        cachedLevelCounts = counts
     }
 
     var levels: [String] {
@@ -113,8 +129,7 @@ final class LearningStore: ObservableObject {
     }
 
     func countForLevel(_ level: String) -> Int {
-        if level == "全部" { return allWords.count }
-        return allWords.filter { $0.level == level }.count
+        cachedLevelCounts[level] ?? 0
     }
 
     var categoriesForSelectedLevel: [String] {
@@ -203,7 +218,7 @@ final class LearningStore: ObservableObject {
         return studyBatch[safe]
     }
 
-    func loadNextStudyBatch(prioritizeUnlearned: Bool = true) {
+    func loadNextStudyBatch(prioritizeUnlearned: Bool = true, excludingIDs: Set<UUID> = []) {
         let pool = filteredWords
         guard !pool.isEmpty else {
             studyBatch = []
@@ -214,44 +229,56 @@ final class LearningStore: ObservableObject {
 
         let size = max(1, settings.studyBatchSize)
         if prioritizeUnlearned {
-            var picked: [VocabWord] = []
-            for word in pool {
-                if !progress(for: word).hasLearnedInStudy {
-                    picked.append(word)
-                    if picked.count >= size { break }
+            let unlearnedAll = pool.filter { !progress(for: $0).hasLearnedInStudy }
+            if !unlearnedAll.isEmpty {
+                let unlearnedFresh = excludingIDs.isEmpty
+                    ? unlearnedAll
+                    : unlearnedAll.filter { !excludingIDs.contains($0.id) }
+                if !unlearnedFresh.isEmpty {
+                    studyBatch = Array(unlearnedFresh.prefix(size))
+                } else {
+                    studyBatch = Array(unlearnedAll.shuffled().prefix(size))
                 }
-            }
-            if !picked.isEmpty {
-                studyBatch = picked
             } else {
-                studyBatch = Array(pool.shuffled().prefix(size))
+                let freshPool = excludingIDs.isEmpty
+                    ? pool
+                    : pool.filter { !excludingIDs.contains($0.id) }
+                let source = freshPool.isEmpty ? pool : freshPool
+                studyBatch = Array(source.shuffled().prefix(size))
             }
         } else {
-            studyBatch = Array(pool.shuffled().prefix(size))
+            let freshPool = excludingIDs.isEmpty
+                ? pool
+                : pool.filter { !excludingIDs.contains($0.id) }
+            let source = freshPool.isEmpty ? pool : freshPool
+            studyBatch = Array(source.shuffled().prefix(size))
         }
 
         studyBatchIndex = 0
         isStudyBatchCompleted = false
+        studyCardReplayToken &+= 1
     }
 
     func replayCurrentStudyBatch() {
         guard !studyBatch.isEmpty else { return }
         studyBatchIndex = 0
         isStudyBatchCompleted = false
+        studyCardReplayToken &+= 1
     }
 
     func markCurrentWordStudiedAndAdvance() {
         guard let word = currentStudyWord else { return }
         let key = word.id.uuidString
         var prog = progress(for: word)
+        let wasAlreadyLearned = prog.hasLearnedInStudy
         prog.hasLearnedInStudy = true
         prog.lastPracticedAt = Date()
         progressMap[key] = prog
 
         refreshDailyRollover()
-        if !todayStudiedWordIDs.contains(key) {
-            todayStudiedWordIDs.insert(key)
-            recordDailyPracticeActivity()
+        todayStudiedWordIDs.insert(key)
+        if !wasAlreadyLearned {
+            recordDailyNewWordActivity()
         }
         persist()
         if !isPracticingFocusedBatch {
@@ -276,15 +303,18 @@ final class LearningStore: ObservableObject {
         prog.lastPracticedAt = Date()
         progressMap[key] = prog
 
-        if studyBatch.last?.id != word.id {
-            studyBatch.append(word)
-        }
-        persist()
-
-        if studyBatchIndex + 1 < studyBatch.count {
+        let hasMoreCardsAhead = (studyBatchIndex + 1 < studyBatch.count)
+        if hasMoreCardsAhead {
+            if studyBatch.last?.id != word.id {
+                studyBatch.append(word)
+            }
+            persist()
             studyBatchIndex += 1
         } else {
-            isStudyBatchCompleted = true
+            // Last unremembered card in the batch: stay on it and flip back to front for retry
+            // instead of falsely completing the batch with an unlearned word.
+            persist()
+            studyCardReplayToken &+= 1
         }
     }
 
@@ -312,10 +342,11 @@ final class LearningStore: ObservableObject {
         reinforceIndex = 0
         isBatchDrillFinished = false
         reinforceScopeLabel = "本組 \(words.count) 詞練習"
+        reinforceTurnToken &+= 1
         selectedTab = Tab.reinforce.rawValue
     }
 
-    func rebuildReinforceQueue(preservingCurrentIfStillValid preserveWordID: UUID? = nil) {
+    func rebuildReinforceQueue(preservingCurrentIfStillValid preserveWordID: UUID? = nil, avoidingFirstID: UUID? = nil) {
         isPracticingFocusedBatch = false
         isBatchDrillFinished = false
         refreshDailyRollover()
@@ -335,17 +366,23 @@ final class LearningStore: ObservableObject {
         guard !sourcePool.isEmpty else {
             reinforceQueue = []
             reinforceIndex = 0
+            reinforceTurnToken &+= 1
             return
         }
 
-        var nextQueue = buildWeightedShuffledQueue(from: sourcePool)
+        var nextQueue = buildWeightedShuffledQueue(from: sourcePool, avoidingFirstID: avoidingFirstID)
+        var preservedSamePrompt = false
         if let keepID = preserveWordID,
            let idx = nextQueue.firstIndex(where: { $0.id == keepID }) {
             let kept = nextQueue.remove(at: idx)
             nextQueue.insert(kept, at: 0)
+            preservedSamePrompt = true
         }
         reinforceQueue = nextQueue
         reinforceIndex = 0
+        if !preservedSamePrompt {
+            reinforceTurnToken &+= 1
+        }
     }
 
     private func weaknessWeight(for word: VocabWord) -> Int {
@@ -362,7 +399,7 @@ final class LearningStore: ObservableObject {
         return 1 + extra
     }
 
-    private func buildWeightedShuffledQueue(from words: [VocabWord]) -> [VocabWord] {
+    private func buildWeightedShuffledQueue(from words: [VocabWord], avoidingFirstID: UUID? = nil) -> [VocabWord] {
         guard words.count > 1 else { return words }
         var expanded: [VocabWord] = []
         for word in words {
@@ -377,8 +414,9 @@ final class LearningStore: ObservableObject {
         var ordered: [VocabWord] = []
         ordered.reserveCapacity(pool.count)
         while !pool.isEmpty {
-            if let lastID = ordered.last?.id,
-               let altIndex = pool.firstIndex(where: { $0.id != lastID }) {
+            let forbiddenID = ordered.isEmpty ? avoidingFirstID : ordered.last?.id
+            if let forbidden = forbiddenID,
+               let altIndex = pool.firstIndex(where: { $0.id != forbidden }) {
                 ordered.append(pool.remove(at: altIndex))
             } else {
                 ordered.append(pool.removeFirst())
@@ -486,7 +524,8 @@ final class LearningStore: ObservableObject {
         } else if effectiveRating == .again {
             consecutiveCorrectCount = 0
         }
-        recordDailyPracticeActivity()
+        // Daily goal (todayCompletedCount) strictly counts newly learned words in Study, not reinforce reviews.
+        refreshDailyRollover()
         persist()
 
         if effectiveRating == .again && reinforceQueue.count > 1 {
@@ -496,10 +535,12 @@ final class LearningStore: ObservableObject {
 
         if reinforceIndex + 1 < reinforceQueue.count {
             reinforceIndex += 1
+            reinforceTurnToken &+= 1
         } else if isPracticingFocusedBatch {
             isBatchDrillFinished = true
+            reinforceTurnToken &+= 1
         } else {
-            rebuildReinforceQueue()
+            rebuildReinforceQueue(avoidingFirstID: word.id)
         }
     }
 
@@ -712,7 +753,8 @@ final class LearningStore: ObservableObject {
         return episodes
     }
 
-    func refreshDailyRollover() {
+    @discardableResult
+    func refreshDailyRollover() -> Bool {
         let today = Self.dayFormatter.string(from: Date())
         let yesterdayDate = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
         let yesterday = Self.dayFormatter.string(from: yesterdayDate)
@@ -724,22 +766,12 @@ final class LearningStore: ObservableObject {
             if !lastActiveDateKey.isEmpty && lastActiveDateKey != today && lastActiveDateKey != yesterday {
                 streakDays = 0
             }
+            return true
         }
+        return false
     }
 
-    private func seedTodayStudiedIfNeeded() {
-        let today = Self.dayFormatter.string(from: Date())
-        guard dailyActivityDateKey == today, todayStudiedWordIDs.isEmpty, todayCompletedCount > 0 else {
-            return
-        }
-        for (key, prog) in progressMap where prog.hasLearnedInStudy {
-            if let dt = prog.lastPracticedAt, Calendar.current.isDateInToday(dt) {
-                todayStudiedWordIDs.insert(key)
-            }
-        }
-    }
-
-    private func recordDailyPracticeActivity() {
+    private func recordDailyNewWordActivity() {
         refreshDailyRollover()
         let today = Self.dayFormatter.string(from: Date())
         let yesterdayDate = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
@@ -783,7 +815,6 @@ final class LearningStore: ObservableObject {
         streakDays = backup.learningData.streakDays
         lastActiveDateKey = backup.learningData.lastActiveDateKey
         refreshDailyRollover()
-        seedTodayStudiedIfNeeded()
         persist()
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()

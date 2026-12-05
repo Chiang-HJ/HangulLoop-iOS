@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import CryptoKit
 import OnnxRuntimeBindings
+import UIKit
 
 // MARK: - Model Config & Style JSON Schemas
 
@@ -800,6 +801,16 @@ final class SupertonicPlaybackController: NSObject, ObservableObject, AVAudioPla
     private override init() {
         super.init()
         loadInitialDefaults()
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self, !self.isSynthesizing, !self.isPlaying else { return }
+                await SupertonicInferenceEngine.shared.unload()
+            }
+        }
     }
 
     private func loadInitialDefaults() {

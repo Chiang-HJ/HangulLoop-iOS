@@ -2,6 +2,7 @@ import Accelerate
 import AVFoundation
 import Foundation
 import OnnxRuntimeBindings
+import UIKit
 
 // MARK: - Whisper Tiny Model Manager (~41.6 MB Offline Korean ASR)
 
@@ -38,6 +39,15 @@ final class WhisperModelManager: NSObject, ObservableObject {
         self.modelRootURL = appSupport.appendingPathComponent("WhisperTiny", isDirectory: true)
         super.init()
         refreshStatus()
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Task {
+                await WhisperASREngine.shared.unload()
+            }
+        }
     }
 
     func refreshStatus() {

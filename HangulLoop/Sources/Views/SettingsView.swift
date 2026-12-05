@@ -63,6 +63,9 @@ struct SettingsView: View {
                             Text(pool.rawValue).tag(pool)
                         }
                     }
+                    .onChange(of: store.settings.reinforcePoolMode) { _ in
+                        store.rebuildReinforceQueue()
+                    }
 
                     Toggle("單字背面顯示韓文例句與逐詞解析", isOn: $store.settings.showExample)
 
@@ -320,7 +323,7 @@ private struct LockScreenWidgetSettingsSection: View {
                 AppHaptics.success()
                 onShowAlert(
                     "已複製 Scriptable 腳本",
-                    "同步檔已一併更新（目前 \(store.todayLearnedAllWords.count) 個今日已記住單字）。\n\n請到 App Store 免費《Scriptable》新增腳本貼上，並在 File Bookmarks 新增名稱為「\(LockScreenWidgetScript.bookmarkName)」的書籤指向 \(LockScreenWidgetScript.fileDisplayPath)。"
+                    "同步檔已一併更新（目前 \(store.todayLearnedAllWords.count) 個今日已記住單字）。\n\n請到 App Store 免費《Scriptable》新增腳本貼上，並在 File Bookmarks 新增名稱為「\(LockScreenWidgetScript.bookmarkName)」的書籤指向「我的 iPhone → 韓語記憶卡」資料夾（或其中的 today_words.json）。"
                 )
             } label: {
                 Label("一鍵複製 Scriptable 小工具腳本", systemImage: "doc.on.doc")
@@ -352,12 +355,12 @@ private struct LockScreenWidgetSettingsSection: View {
                 Label("立即更新同步檔（today_words.json）", systemImage: "arrow.triangle.2.circlepath")
             }
 
-            DisclosureGroup("首次設定步驟（4 步，設完自動同步）", isExpanded: $showSetupGuide) {
+            DisclosureGroup("首次設定步驟（4 步，需 iOS 16+，設完自動同步）", isExpanded: $showSetupGuide) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("1. 到 App Store 安裝免費正版《Scriptable》。")
-                    Text("2. 開啟 Scriptable → 左上角設定 → File Bookmarks → 點右上角 + → 選擇「我的 iPhone → 韓語記憶卡 → today_words.json」，名稱填「\(LockScreenWidgetScript.bookmarkName)」。")
+                    Text("2. 開啟 Scriptable → 左上角設定 → File Bookmarks → 點右上角 + → 選擇「我的 iPhone → 韓語記憶卡」資料夾（最不易掉鏈，或選 today_words.json 亦可），名稱填「\(LockScreenWidgetScript.bookmarkName)」。")
                     Text("3. 回 Scriptable 首頁點右上角 + 新增腳本，貼上上方複製的腳本並存檔。")
-                    Text("4. 長按 iPhone 鎖定畫面 → 自訂 → 鎖定畫面 → 點時間下方小工具區（或時間上方單行區）→ 加入 Scriptable 小工具並選擇剛剛的腳本。")
+                    Text("4. 長按 iPhone 鎖定畫面 → 自訂 → 鎖定畫面 → 點時間下方小工具區 → 加入 Scriptable 矩形小工具並選擇剛剛的腳本。")
                 }
                 .font(.caption)
                 .foregroundColor(.secondary)

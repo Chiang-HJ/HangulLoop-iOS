@@ -42,6 +42,7 @@ struct WordStudyView: View {
                                 Button("切回全部主題") {
                                     store.settings.selectedCategory = "全部"
                                     store.loadNextStudyBatch(prioritizeUnlearned: true)
+                                    store.rebuildReinforceQueue()
                                 }
                                 .buttonStyle(.borderedProminent)
                                 .tint(th.primary)
@@ -67,6 +68,14 @@ struct WordStudyView: View {
                 isFlipped = false
                 revealedViaForgot = false
                 dragOffsetX = 0
+                autoPlayCurrentStudyWordIfVisible()
+            }
+            .onChange(of: store.studyCardReplayToken) { _ in
+                showRomanization = false
+                isFlipped = false
+                revealedViaForgot = false
+                dragOffsetX = 0
+                lastAutoSpokenID = nil
                 autoPlayCurrentStudyWordIfVisible()
             }
         }
@@ -208,6 +217,7 @@ struct WordStudyView: View {
                         Button {
                             store.settings.selectedCategory = cat
                             store.loadNextStudyBatch(prioritizeUnlearned: true)
+                            store.rebuildReinforceQueue()
                         } label: {
                             if store.settings.selectedCategory == cat {
                                 Label(cat, systemImage: "checkmark")
@@ -255,7 +265,8 @@ struct WordStudyView: View {
 
                 Button {
                     AppHaptics.lightTap()
-                    store.loadNextStudyBatch(prioritizeUnlearned: true)
+                    let currentIDs = Set(store.studyBatch.map { $0.id })
+                    store.loadNextStudyBatch(prioritizeUnlearned: true, excludingIDs: currentIDs)
                 } label: {
                     HStack(spacing: 4) {
                         GoogleIcon(name: "gicon_refresh", size: 13, color: th.primary)

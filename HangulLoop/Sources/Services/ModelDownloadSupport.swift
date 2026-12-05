@@ -25,6 +25,11 @@ final class ModelDownloadTaskBridge: NSObject, URLSessionDownloadDelegate {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { cont in
                 lock.lock()
+                if self.isFinished {
+                    lock.unlock()
+                    cont.resume(throwing: CancellationError())
+                    return
+                }
                 self.continuation = cont
                 let cfg = URLSessionConfiguration.default
                 cfg.timeoutIntervalForRequest = 60

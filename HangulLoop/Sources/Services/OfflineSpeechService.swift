@@ -2,6 +2,10 @@ import AVFoundation
 import Foundation
 import Speech
 
+extension Notification.Name {
+    static let hangulLoopStopForegroundSpeech = Notification.Name("com.hangulloop.stopForegroundSpeech")
+}
+
 struct KoreanVoiceOption: Identifiable, Hashable {
     let id: String
     let name: String
@@ -55,11 +59,28 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
     private var finalizationWorkItem: DispatchWorkItem?
     private var didFinalizeCurrentAttempt = false
     private var whisperTask: Task<Void, Never>?
+    private var stopForegroundObserver: NSObjectProtocol?
 
     override init() {
         super.init()
         synthesizer.delegate = self
         refreshCapabilities()
+        stopForegroundObserver = NotificationCenter.default.addObserver(
+            forName: .hangulLoopStopForegroundSpeech,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.stopSpeaking()
+                self?.stopOwnVoicePlayback()
+            }
+        }
+    }
+
+    deinit {
+        if let token = stopForegroundObserver {
+            NotificationCenter.default.removeObserver(token)
+        }
     }
 
     func refreshCapabilities() {

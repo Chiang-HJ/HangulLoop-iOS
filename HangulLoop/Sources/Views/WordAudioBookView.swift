@@ -158,25 +158,35 @@ struct WordAudioBookSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showTrackList = false
+    @State private var cachedBasePool: [VocabWord] = []
+    @State private var cachedEpisodes: [[VocabWord]] = []
 
     private var availableCategories: [String] {
         store.audioBookCategories(forLevels: store.settings.audioBookSelectedLevels)
     }
 
     private var computedBasePool: [VocabWord] {
-        store.buildAudioBookPool(
+        cachedBasePool
+    }
+
+    private var computedEpisodes: [[VocabWord]] {
+        cachedEpisodes
+    }
+
+    private func refreshAudioBookPool() {
+        let cats = availableCategories
+        let activeCategory = cats.contains(store.settings.audioBookSelectedCategory)
+            ? store.settings.audioBookSelectedCategory
+            : "全部"
+        let pool = store.buildAudioBookPool(
             selectedLevels: store.settings.audioBookSelectedLevels,
-            selectedCategory: availableCategories.contains(store.settings.audioBookSelectedCategory)
-                ? store.settings.audioBookSelectedCategory
-                : "全部",
+            selectedCategory: activeCategory,
             studyFilter: store.settings.audioBookStudyFilter,
             onlyWithExample: store.settings.audioBookOnlyWithExample,
             sortOrder: store.settings.audioBookSortOrder
         )
-    }
-
-    private var computedEpisodes: [[VocabWord]] {
-        store.sliceIntoEpisodes(computedBasePool, episodeSize: store.settings.audioBookEpisodeSize)
+        cachedBasePool = pool
+        cachedEpisodes = store.sliceIntoEpisodes(pool, episodeSize: store.settings.audioBookEpisodeSize)
     }
 
     private var clampedEpisodeIndex: Int {
@@ -226,20 +236,43 @@ struct WordAudioBookSheet: View {
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
+        .onAppear {
+            refreshAudioBookPool()
+        }
         .onChange(of: store.settings.audioBookSelectedLevels) { _ in
             if !availableCategories.contains(store.settings.audioBookSelectedCategory) {
                 store.settings.audioBookSelectedCategory = "全部"
             }
             store.settings.audioBookEpisodeIndex = 0
+            refreshAudioBookPool()
         }
         .onChange(of: store.settings.audioBookSelectedCategory) { _ in
             store.settings.audioBookEpisodeIndex = 0
+            refreshAudioBookPool()
         }
         .onChange(of: store.settings.audioBookStudyFilter) { _ in
             store.settings.audioBookEpisodeIndex = 0
+            refreshAudioBookPool()
+        }
+        .onChange(of: store.settings.audioBookOnlyWithExample) { _ in
+            store.settings.audioBookEpisodeIndex = 0
+            refreshAudioBookPool()
+        }
+        .onChange(of: store.settings.audioBookSortOrder) { _ in
+            store.settings.audioBookEpisodeIndex = 0
+            refreshAudioBookPool()
         }
         .onChange(of: store.settings.audioBookEpisodeSize) { _ in
             store.settings.audioBookEpisodeIndex = 0
+            refreshAudioBookPool()
+        }
+        .onChange(of: store.allWords.count) { _ in
+            refreshAudioBookPool()
+        }
+        .onChange(of: store.favoriteWordIDs.count) { _ in
+            if store.settings.audioBookStudyFilter == .favorites {
+                refreshAudioBookPool()
+            }
         }
     }
 
