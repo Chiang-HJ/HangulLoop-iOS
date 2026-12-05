@@ -399,10 +399,19 @@ struct WordStudyView: View {
                 // Lower Zone: Closed state is a tap Button; open state avoids outer onTapGesture so inner speak Button never gets swallowed
                 if isFlipped {
                     VStack(spacing: 12) {
-                        Text(word.meaning)
-                            .font(th.editorialHeadingFont(size: 24, weight: .bold))
-                            .foregroundColor(th.textPrimary)
-                            .multilineTextAlignment(.center)
+                        Button {
+                            AppHaptics.lightTap()
+                            speech.speakChinese(word.meaning, rate: store.settings.chineseTTSRate)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(word.meaning)
+                                    .font(th.editorialHeadingFont(size: 24, weight: .bold))
+                                    .foregroundColor(th.textPrimary)
+                                    .multilineTextAlignment(.center)
+                                GoogleIcon(name: "gicon_volume_up", size: 16, color: th.primary)
+                            }
+                        }
+                        .buttonStyle(.plain)
 
                         if !word.definition.isEmpty {
                             Text("釋義：\(word.definition)")
@@ -443,6 +452,7 @@ struct WordStudyView: View {
                         withAnimation(.spring(response: 0.35, dampingFraction: 0.84)) {
                             isFlipped = true
                         }
+                        speech.speakChinese(word.meaning, rate: store.settings.chineseTTSRate)
                     } label: {
                         VStack(spacing: 12) {
                             Spacer(minLength: 18)
@@ -560,7 +570,7 @@ struct WordStudyView: View {
                         revealedViaForgot = true
                     }
                     if let word = store.currentStudyWord {
-                        speech.speak(word.korean, rate: store.settings.ttsRate)
+                        speech.speakChinese(word.meaning, rate: store.settings.chineseTTSRate)
                     }
                 }
             } label: {

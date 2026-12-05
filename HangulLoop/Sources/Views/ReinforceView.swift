@@ -530,7 +530,11 @@ struct ReinforceView: View {
                             koreanTypingEval = HangulAnalyzer.evaluateKoreanTypingAnswer(userInput: "", expectedKorean: word.korean)
                         }
                     }
-                    speech.speak(word.korean, rate: store.settings.ttsRate)
+                    if promptMode == .koreanToChineseInput {
+                        speech.speakChinese(word.meaning, rate: store.settings.chineseTTSRate)
+                    } else {
+                        speech.speak(word.korean, rate: store.settings.ttsRate)
+                    }
                 } label: {
                     GoogleIconLabel(title: "看解析", icon: "gicon_lightbulb", size: 14)
                         .font(.caption.weight(.semibold))

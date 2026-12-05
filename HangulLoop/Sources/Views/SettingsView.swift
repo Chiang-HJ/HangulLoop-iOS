@@ -70,7 +70,7 @@ struct SettingsView: View {
                     Toggle("單字背面顯示韓文例句與逐詞解析", isOn: $store.settings.showExample)
 
                     if !speech.availableChineseVoices.isEmpty {
-                        Picker("隨身聽中文聲線 (zh-TW)", selection: $store.settings.preferredChineseVoiceIdentifier) {
+                        Picker("中文語音聲線 (zh-TW)", selection: $store.settings.preferredChineseVoiceIdentifier) {
                             Text("自動挑台灣繁中最高音質").tag("")
                             ForEach(speech.availableChineseVoices) { voice in
                                 Text("\(voice.name)（\(voice.qualityLabel)）").tag(voice.id)
@@ -80,7 +80,7 @@ struct SettingsView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text("隨身聽中文朗讀速度")
+                            Text("中文語音朗讀速度")
                             Spacer()
                             Text(String(format: "%.2f", store.settings.chineseTTSRate))
                                 .font(.caption.monospaced())

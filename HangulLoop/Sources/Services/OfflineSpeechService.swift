@@ -182,6 +182,14 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         )
     }
 
+    private func resolveBestChineseVoice() -> AVSpeechSynthesisVoice? {
+        Self.resolveBestVoice(
+            preferredID: preferredChineseVoiceIdentifier,
+            prefixes: ["zh-TW", "zh-HK", "zh"],
+            fallbackLanguage: "zh-TW"
+        )
+    }
+
     var activeVoiceDisplayName: String {
         if let opt = availableKoreanVoices.first(where: { $0.id == preferredVoiceIdentifier }) {
             return "\(opt.name) · \(opt.qualityLabel)"
@@ -388,6 +396,32 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         } else {
             playWithAppleTTS()
         }
+    }
+
+    func speakChinese(_ text: String, rate: Float) {
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return }
+
+        if isRecording {
+            stopRecordingAndEvaluate()
+        }
+        stopOwnVoicePlayback()
+        WordAudioBookPlayer.shared.pausePlaybackIfActive()
+        SupertonicPlaybackController.shared.stop()
+        stopBundledAudio()
+
+        Self.activatePlaybackAudioSession()
+        resetSynthesizerForFreshUtterance()
+
+        let utterance = AVSpeechUtterance(string: cleaned)
+        utterance.voice = resolveBestChineseVoice() ?? AVSpeechSynthesisVoice(language: "zh-TW")
+        utterance.rate = min(max(rate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
+        utterance.pitchMultiplier = 1.0
+        utterance.preUtteranceDelay = 0.0
+        utterance.volume = 1.0
+
+        isSpeaking = true
+        synthesizer.speak(utterance)
     }
 
     func stopSpeaking() {
