@@ -222,8 +222,8 @@ enum HangulAnalyzer {
                 let iIdx = offset / 588
                 let mIdx = (offset % 588) / 28
                 let fIdx = offset % 28
-                let medial = modernVowelMerger[medials[mIdx]] ?? medials[mIdx]
-                parts.append(SyllableParts(initial: initials[iIdx], medial: medial, final: finals[fIdx], raw: nil))
+                let medial = modernVowelMerger[jungseong[mIdx]] ?? jungseong[mIdx]
+                parts.append(SyllableParts(initial: choseong[iIdx], medial: medial, final: jongseong[fIdx], raw: nil))
             } else if CharacterSet.alphanumerics.contains(scalar) {
                 parts.append(SyllableParts(initial: "", medial: "", final: "", raw: String(scalar).lowercased()))
             }

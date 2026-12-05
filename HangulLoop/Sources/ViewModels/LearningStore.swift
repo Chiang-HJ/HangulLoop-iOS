@@ -639,10 +639,10 @@ final class LearningStore: ObservableObject {
             exampleMeaning: exampleMeaning.trimmingCharacters(in: .whitespacesAndNewlines),
             memoryTip: old.memoryTip,
             grammarPattern: old.grammarPattern,
+            tokenAlignments: old.tokenAlignments,
             level: lvl.isEmpty ? "自訂單字" : lvl,
             category: cat.isEmpty ? "自訂單字" : cat,
-            isCustom: true,
-            tokenAlignments: old.tokenAlignments
+            isCustom: true
         )
         customWords[idx] = updated
         persist()

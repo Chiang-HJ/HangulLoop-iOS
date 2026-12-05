@@ -595,8 +595,8 @@ private struct WordDetailSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("關閉") { dismiss() }
                 }
-                if current.isCustom {
-                    ToolbarItem(placement: .navigationBarTrailing) {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    if current.isCustom {
                         Button("編輯") {
                             showEditSheet = true
                         }
