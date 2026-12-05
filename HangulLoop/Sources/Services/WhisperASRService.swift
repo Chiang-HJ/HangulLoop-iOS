@@ -206,15 +206,14 @@ actor WhisperASREngine {
             throw NSError(domain: "WhisperASR", code: -1, userInfo: [NSLocalizedDescriptionKey: "Whisper 模型尚未載入"])
         }
 
-        let pcm16 = try loadAndResampleTo16kMono(fileURL: audioFileURL)
-        guard !pcm16.isEmpty else {
+        let rawPCM = try loadAndResampleTo16kMono(fileURL: audioFileURL)
+        guard !rawPCM.isEmpty else {
             return ("", 0.0)
         }
 
-        // Guard against silent mic recordings so Whisper doesn't hallucinate stock phrases
-        var maxAmp: Float = 0
-        vDSP_maxmgv(pcm16, 1, &maxAmp, vDSP_Length(pcm16.count))
-        guard maxAmp > 0.008 else {
+        // Trim dead silence and peak-normalize so quiet mic recordings match Whisper's training log-mel range
+        let pcm16 = preprocessShortSpeechAudio(rawPCM)
+        guard !pcm16.isEmpty else {
             return ("", 0.0)
         }
 
@@ -433,6 +432,60 @@ actor WhisperASREngine {
         let count = min(480_000, Int(dstBuffer.frameLength))
         guard count > 0, let ptr = dstBuffer.floatChannelData?[0] else { return [] }
         return Array(UnsafeBufferPointer(start: ptr, count: count))
+    }
+
+    private func preprocessShortSpeechAudio(_ pcm: [Float]) -> [Float] {
+        var maxAmp: Float = 0
+        vDSP_maxmgv(pcm, 1, &maxAmp, vDSP_Length(pcm.count))
+        guard maxAmp > 0.006 else { return [] }
+
+        // Frame-based energy VAD trim (10ms frames @ 16kHz), keeping 0.15s margin on both sides
+        let frameSize = 160
+        let frameCount = pcm.count / frameSize
+        let threshold = max(Float(0.008), maxAmp * 0.08)
+
+        var firstActive = 0
+        var lastActive = max(0, frameCount - 1)
+        var foundActive = false
+
+        if frameCount > 0 {
+            for f in 0..<frameCount {
+                let start = f * frameSize
+                var frameMax: Float = 0
+                pcm.withUnsafeBufferPointer { buf in
+                    if let base = buf.baseAddress {
+                        vDSP_maxmgv(base.advanced(by: start), 1, &frameMax, vDSP_Length(frameSize))
+                    }
+                }
+                if frameMax >= threshold {
+                    if !foundActive {
+                        firstActive = f
+                        foundActive = true
+                    }
+                    lastActive = f
+                }
+            }
+        }
+
+        let marginSamples = 2400 // 0.15s padding so plosives and final batchim releases are preserved
+        let sliceStart = foundActive ? max(0, firstActive * frameSize - marginSamples) : 0
+        let sliceEnd = foundActive ? min(pcm.count, (lastActive + 1) * frameSize + marginSamples) : pcm.count
+        guard sliceEnd > sliceStart else { return [] }
+
+        var trimmed = Array(pcm[sliceStart..<sliceEnd])
+        var trimmedPeak: Float = 0
+        vDSP_maxmgv(trimmed, 1, &trimmedPeak, vDSP_Length(trimmed.count))
+        guard trimmedPeak > 0.006 else { return [] }
+
+        // Normalize peak to 0.85 (capped at 15x gain to avoid amplifying room hiss)
+        let targetPeak: Float = 0.85
+        var gain = min(Float(15.0), targetPeak / trimmedPeak)
+        if gain > 1.05 || gain < 0.95 {
+            var scaled = [Float](repeating: 0, count: trimmed.count)
+            vDSP_vsmul(trimmed, 1, &gain, &scaled, 1, vDSP_Length(trimmed.count))
+            trimmed = scaled
+        }
+        return trimmed
     }
 
     private func computeLogMelFeatures(_ pcm: [Float]) -> [Float] {

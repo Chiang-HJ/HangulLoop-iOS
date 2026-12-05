@@ -496,7 +496,7 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
 
         do {
             let session = AVAudioSession.sharedInstance()
-            try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetooth])
+            try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetooth])
             try session.setActive(true, options: .notifyOthersOnDeactivation)
         } catch {
             errorMessage = "無法啟用麥克風音訊會話：\(error.localizedDescription)"
@@ -643,9 +643,10 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
                 do {
                     let res = try await WhisperASREngine.shared.transcribe(audioFileURL: audioURL, modelRootURL: modelRoot)
                     guard !Task.isCancelled else { return }
-                    self.latestConfidence = res.confidence
+                    let cleanedText = Self.filterWhisperHallucination(res.text, target: self.activeTargetText)
+                    self.latestConfidence = cleanedText.isEmpty ? 0 : res.confidence
                     self.isTranscribing = false
-                    self.finalizeEvaluation(recognized: res.text, engineLabel: "Whisper 離線 AI")
+                    self.finalizeEvaluation(recognized: cleanedText, engineLabel: "Whisper 離線 AI")
                 } catch is CancellationError {
                     self.isTranscribing = false
                 } catch {
@@ -671,6 +672,22 @@ final class OfflineSpeechService: NSObject, ObservableObject, AVSpeechSynthesize
         }
         finalizationWorkItem = fallbackWork
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: fallbackWork)
+    }
+
+    private nonisolated static func filterWhisperHallucination(_ text: String, target: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let phantoms = [
+            "구독과 좋아요", "시청해주셔서 감사합니다", "시청해 주셔서 감사합니다",
+            "MBC 뉴스", "KBS 뉴스", "SBS 뉴스", "자막 제공", "뉴스데스크",
+            "영상 편집", "좋아요와 구독"
+        ]
+        for phantom in phantoms {
+            if trimmed.contains(phantom) && !target.contains(phantom) {
+                return ""
+            }
+        }
+        return trimmed
     }
 
     private func finalizeEvaluation(recognized: String, engineLabel: String = "") {

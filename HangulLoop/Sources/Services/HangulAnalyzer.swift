@@ -168,16 +168,112 @@ enum HangulAnalyzer {
             }
         }
 
-        // Also allow matching clean keyword against extra definition if >= 2 characters
+        // Also allow matching clean keyword against extra definition if >= 3 chars and not a generic stopword
+        let genericDefStopwords: Set<String> = [
+            "表示", "時候", "用來", "一種", "東西", "事情", "狀態", "動作", "樣子", "指的", "用於", "具有", "成為", "進行"
+        ]
         let defNorm = normalizeZh(extraDefinition)
-        if inputNorm.count >= 2 && defNorm.contains(inputNorm) {
+        if inputNorm.count >= 3 && !genericDefStopwords.contains(inputNorm) && defNorm.contains(inputNorm) {
             return true
         }
 
         return false
     }
 
-    private static func scoreJamoSimilarity(expectedJamo: [String], actualJamo: [String]) -> Int {
+    private static let doubleCodaSplit: [String: (String, String)] = [
+        "ㄳ": ("ㄱ", "ㅅ"), "ㄵ": ("ㄴ", "ㅈ"), "ㄶ": ("ㄴ", "ㅎ"),
+        "ㄺ": ("ㄹ", "ㄱ"), "ㄻ": ("ㄹ", "ㅁ"), "ㄼ": ("ㄹ", "ㅂ"),
+        "ㄽ": ("ㄹ", "ㅅ"), "ㄾ": ("ㄹ", "ㅌ"), "ㄿ": ("ㄹ", "ㅍ"),
+        "ㅀ": ("ㄹ", "ㅎ"), "ㅄ": ("ㅂ", "ㅅ")
+    ]
+
+    private static let neutralCodaMap: [String: String] = [
+        "ㄱ": "ㄱ", "ㄲ": "ㄱ", "ㅋ": "ㄱ", "ㄳ": "ㄱ", "ㄺ": "ㄱ",
+        "ㄴ": "ㄴ", "ㄵ": "ㄴ", "ㄶ": "ㄴ",
+        "ㄷ": "ㄷ", "ㅌ": "ㄷ", "ㅅ": "ㄷ", "ㅆ": "ㄷ", "ㅈ": "ㄷ", "ㅊ": "ㄷ", "ㅎ": "ㄷ",
+        "ㄹ": "ㄹ", "ㄼ": "ㄹ", "ㄽ": "ㄹ", "ㄾ": "ㄹ", "ㅀ": "ㄹ",
+        "ㅁ": "ㅁ", "ㄻ": "ㅁ",
+        "ㅂ": "ㅂ", "ㅍ": "ㅂ", "ㄿ": "ㅂ", "ㅄ": "ㅂ",
+        "ㅇ": "ㅇ"
+    ]
+
+    private static let modernVowelMerger: [String: String] = [
+        "ㅔ": "ㅐ",
+        "ㅖ": "ㅒ",
+        "ㅚ": "ㅙ",
+        "ㅞ": "ㅙ"
+    ]
+
+    /// Produces a spoken-phonetics jamo sequence accounting for liaison, 7-coda neutralization,
+    /// basic nasal assimilation, and modern Seoul vowel mergers (ㅐ=ㅔ, ㅙ=ㅚ=ㅞ).
+    static func phoneticJamo(for text: String) -> [String] {
+        struct SyllableParts {
+            var initial: String
+            var medial: String
+            var final: String
+            var raw: String?
+        }
+
+        var parts: [SyllableParts] = []
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if v >= 0xAC00 && v <= 0xD7A3 {
+                let offset = Int(v - 0xAC00)
+                let iIdx = offset / 588
+                let mIdx = (offset % 588) / 28
+                let fIdx = offset % 28
+                let medial = modernVowelMerger[medials[mIdx]] ?? medials[mIdx]
+                parts.append(SyllableParts(initial: initials[iIdx], medial: medial, final: finals[fIdx], raw: nil))
+            } else if CharacterSet.alphanumerics.contains(scalar) {
+                parts.append(SyllableParts(initial: "", medial: "", final: "", raw: String(scalar).lowercased()))
+            }
+        }
+
+        if parts.count >= 2 {
+            for idx in 0..<(parts.count - 1) {
+                guard parts[idx].raw == nil, parts[idx + 1].raw == nil else { continue }
+                let coda = parts[idx].final
+                guard !coda.isEmpty else { continue }
+
+                if parts[idx + 1].initial == "ㅇ" && coda != "ㅇ" {
+                    if coda == "ㅎ" {
+                        parts[idx].final = ""
+                    } else if let split = doubleCodaSplit[coda] {
+                        parts[idx].final = split.0
+                        parts[idx + 1].initial = split.1
+                    } else {
+                        parts[idx].final = ""
+                        parts[idx + 1].initial = coda
+                    }
+                } else {
+                    let neutral = neutralCodaMap[coda] ?? coda
+                    let nextInit = parts[idx + 1].initial
+                    if nextInit == "ㄴ" || nextInit == "ㅁ" {
+                        if neutral == "ㄱ" { parts[idx].final = "ㅇ" }
+                        else if neutral == "ㄷ" { parts[idx].final = "ㄴ" }
+                        else if neutral == "ㅂ" { parts[idx].final = "ㅁ" }
+                    }
+                }
+            }
+        }
+
+        var out: [String] = []
+        out.reserveCapacity(parts.count * 3)
+        for p in parts {
+            if let raw = p.raw {
+                out.append(raw)
+            } else {
+                out.append(p.initial)
+                out.append(p.medial)
+                if !p.final.isEmpty {
+                    out.append(neutralCodaMap[p.final] ?? p.final)
+                }
+            }
+        }
+        return out
+    }
+
+    static func scoreJamoSimilarity(expectedJamo: [String], actualJamo: [String]) -> Int {
         guard !expectedJamo.isEmpty, !actualJamo.isEmpty else { return 0 }
         let maxLen = max(expectedJamo.count, actualJamo.count)
         let dist = levenshteinDistance(expectedJamo, actualJamo)
@@ -189,7 +285,8 @@ enum HangulAnalyzer {
         targetChars: [String],
         actualChars: [String],
         mismatchPrefix: String,
-        missingNote: String
+        missingNote: String,
+        allowPhoneticMatch: Bool = false
     ) -> [SyllableDiff] {
         var diffs: [SyllableDiff] = []
         for (idx, tChar) in targetChars.enumerated() {
@@ -197,6 +294,8 @@ enum HangulAnalyzer {
             if let aChar = aChar {
                 if tChar == aChar {
                     diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: aChar, status: .exact, note: "完全符合"))
+                } else if allowPhoneticMatch && phoneticJamo(for: tChar) == phoneticJamo(for: aChar) {
+                    diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: aChar, status: .exact, note: "同音符合（\(aChar)）"))
                 } else {
                     let tj = decomposeToJamo(tChar)
                     let aj = decomposeToJamo(aChar)
@@ -210,6 +309,20 @@ enum HangulAnalyzer {
                 }
             } else {
                 diffs.append(SyllableDiff(index: idx, targetChar: tChar, heardChar: nil, status: .missing, note: missingNote))
+            }
+        }
+        if actualChars.count > targetChars.count {
+            for extraIdx in targetChars.count..<actualChars.count {
+                let extraChar = actualChars[extraIdx]
+                diffs.append(
+                    SyllableDiff(
+                        index: extraIdx,
+                        targetChar: "+\(extraChar)",
+                        heardChar: extraChar,
+                        status: .missing,
+                        note: "多餘字元：\(extraChar)"
+                    )
+                )
             }
         }
         return diffs
@@ -270,11 +383,46 @@ enum HangulAnalyzer {
 
         let targetJamo = decomposeToJamo(trimmedTarget)
         let heardJamo = decomposeToJamo(trimmedHeard)
+        let targetPhoneticJamo = phoneticJamo(for: trimmedTarget)
+        let heardPhoneticJamo = phoneticJamo(for: trimmedHeard)
 
-        var accuracy = scoreJamoSimilarity(expectedJamo: targetJamo, actualJamo: heardJamo)
+        var accuracy = max(
+            scoreJamoSimilarity(expectedJamo: targetJamo, actualJamo: heardJamo),
+            scoreJamoSimilarity(expectedJamo: targetPhoneticJamo, actualJamo: heardPhoneticJamo)
+        )
         if let phonetic = phoneticTarget?.trimmingCharacters(in: .whitespacesAndNewlines), !phonetic.isEmpty {
-            let phoneticScore = scoreJamoSimilarity(expectedJamo: decomposeToJamo(phonetic), actualJamo: heardJamo)
-            accuracy = max(accuracy, phoneticScore)
+            let pLiteral = scoreJamoSimilarity(expectedJamo: decomposeToJamo(phonetic), actualJamo: heardJamo)
+            let pNorm = scoreJamoSimilarity(expectedJamo: phoneticJamo(for: phonetic), actualJamo: heardPhoneticJamo)
+            accuracy = max(accuracy, max(pLiteral, pNorm))
+        }
+
+        // Best-window subsequence check when ASR catches extra breath/particle syllables around the target word
+        var matchedHeardChars = heardChars
+        if !targetChars.isEmpty && heardChars.count > targetChars.count && heardChars.count <= targetChars.count + 4 {
+            let winLen = targetChars.count
+            let extraPenalty = (heardChars.count - winLen) * 6
+            var bestWindowScore = 0
+            var bestWindowSlice = heardChars
+            for start in 0...(heardChars.count - winLen) {
+                let slice = Array(heardChars[start..<(start + winLen)])
+                let sliceStr = slice.joined()
+                var s = max(
+                    scoreJamoSimilarity(expectedJamo: targetJamo, actualJamo: decomposeToJamo(sliceStr)),
+                    scoreJamoSimilarity(expectedJamo: targetPhoneticJamo, actualJamo: phoneticJamo(for: sliceStr))
+                )
+                if let phonetic = phoneticTarget?.trimmingCharacters(in: .whitespacesAndNewlines), !phonetic.isEmpty {
+                    s = max(s, scoreJamoSimilarity(expectedJamo: phoneticJamo(for: phonetic), actualJamo: phoneticJamo(for: sliceStr)))
+                }
+                let adjusted = max(0, s - extraPenalty)
+                if adjusted > bestWindowScore {
+                    bestWindowScore = adjusted
+                    bestWindowSlice = slice
+                }
+            }
+            if bestWindowScore > accuracy {
+                accuracy = bestWindowScore
+                matchedHeardChars = bestWindowSlice
+            }
         }
 
         let confidencePercent: Int? = confidence.flatMap { value in
@@ -283,9 +431,10 @@ enum HangulAnalyzer {
 
         let diffs = buildSyllableDiffs(
             targetChars: targetChars,
-            actualChars: heardChars,
+            actualChars: matchedHeardChars,
             mismatchPrefix: "聽成",
-            missingNote: "未偵測到"
+            missingNote: "未偵測到",
+            allowPhoneticMatch: true
         )
 
         let feedback: String

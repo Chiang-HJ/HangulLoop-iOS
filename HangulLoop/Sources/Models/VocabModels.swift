@@ -167,6 +167,8 @@ enum ReinforcePromptMode: String, CaseIterable, Identifiable, Codable {
     case chineseToSpeech = "口說韓文"
     case koreanToChineseInput = "寫中文"
     case chineseToKoreanInput = "寫韓文"
+    case multipleChoice = "四選一"
+    case clozeSentence = "例句填空"
 
     var id: String { rawValue }
 
@@ -175,6 +177,8 @@ enum ReinforcePromptMode: String, CaseIterable, Identifiable, Codable {
         case .chineseToSpeech: return "看中文唸韓文"
         case .koreanToChineseInput: return "看韓文寫中文"
         case .chineseToKoreanInput: return "看中文寫韓文"
+        case .multipleChoice: return "單手四選一"
+        case .clozeSentence: return "例句克漏字"
         }
     }
 
@@ -185,10 +189,26 @@ enum ReinforcePromptMode: String, CaseIterable, Identifiable, Codable {
             self = .koreanToChineseInput
         case Self.chineseToKoreanInput.rawValue, "看中文寫韓文", "輸入韓文":
             self = .chineseToKoreanInput
+        case Self.multipleChoice.rawValue, "單手四選一":
+            self = .multipleChoice
+        case Self.clozeSentence.rawValue, "例句克漏字":
+            self = .clozeSentence
         default:
             self = .chineseToSpeech
         }
     }
+}
+
+enum WordBankStatusFilter: String, CaseIterable, Identifiable {
+    case all = "全部"
+    case todayLearned = "今日已學"
+    case learned = "已學習"
+    case unlearned = "未學習"
+    case weak = "常錯詞"
+    case favorites = "已收藏"
+    case due = "已到期"
+
+    var id: String { rawValue }
 }
 
 enum ReinforcePoolMode: String, CaseIterable, Identifiable, Codable {
@@ -261,6 +281,7 @@ struct StudySettings: Codable, Equatable {
     var allowOnlineSpeechFallback: Bool = false
     var reinforcePromptMode: ReinforcePromptMode = .chineseToSpeech
     var reinforcePoolMode: ReinforcePoolMode = .todayLearned
+    var blindListeningMode: Bool = false
     var selectedLevel: String = "入門精選"
     var selectedCategory: String = "全部"
     var quietSelfCheckMode: Bool = false
@@ -303,6 +324,7 @@ struct StudySettings: Codable, Equatable {
         allowOnlineSpeechFallback = try c.decodeIfPresent(Bool.self, forKey: .allowOnlineSpeechFallback) ?? false
         reinforcePromptMode = try c.decodeIfPresent(ReinforcePromptMode.self, forKey: .reinforcePromptMode) ?? .chineseToSpeech
         reinforcePoolMode = try c.decodeIfPresent(ReinforcePoolMode.self, forKey: .reinforcePoolMode) ?? .todayLearned
+        blindListeningMode = try c.decodeIfPresent(Bool.self, forKey: .blindListeningMode) ?? false
         selectedLevel = try c.decodeIfPresent(String.self, forKey: .selectedLevel) ?? "入門精選"
         selectedCategory = try c.decodeIfPresent(String.self, forKey: .selectedCategory) ?? "全部"
         quietSelfCheckMode = try c.decodeIfPresent(Bool.self, forKey: .quietSelfCheckMode) ?? false

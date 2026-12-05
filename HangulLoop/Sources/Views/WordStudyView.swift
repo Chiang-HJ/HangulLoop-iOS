@@ -420,6 +420,10 @@ struct WordStudyView: View {
                                 .multilineTextAlignment(.center)
                         }
 
+                        ConjugationPracticeCard(word: word) { text in
+                            speech.speak(text, rate: store.settings.ttsRate)
+                        }
+
                         WordMemoryAndHighlighterCard(word: word) { text in
                             speech.speak(text, rate: store.settings.ttsRate)
                         }

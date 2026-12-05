@@ -9,6 +9,7 @@ struct SpeechCheckPanel: View {
 
     @EnvironmentObject private var store: LearningStore
     @EnvironmentObject private var speech: OfflineSpeechService
+    @ObservedObject private var whisperManager = WhisperModelManager.shared
 
     init(
         targetText: String,
@@ -28,6 +29,29 @@ struct SpeechCheckPanel: View {
         let th = store.theme
 
         VStack(alignment: .leading, spacing: 12) {
+            if whisperManager.isModelReady {
+                HStack(spacing: 6) {
+                    Text(store.settings.preferWhisperASR ? "引擎：Whisper 離線 AI" : "引擎：系統韓語辨識")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(th.textSecondary)
+                    Spacer()
+                    Button {
+                        AppHaptics.selection()
+                        store.settings.preferWhisperASR.toggle()
+                        speech.preferWhisperASR = store.settings.preferWhisperASR
+                    } label: {
+                        Text(store.settings.preferWhisperASR ? "改用系統辨識" : "改用 Whisper")
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(th.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(th.accentSoft))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(speech.isRecording || speech.isTranscribing)
+                }
+            }
+
             HStack(spacing: 10) {
                 if showStandardButton {
                     Button {

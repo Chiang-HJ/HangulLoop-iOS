@@ -385,11 +385,38 @@ final class LearningStore: ObservableObject {
         }
     }
 
+    var dueLearnedCountInFilter: Int {
+        filteredWords.filter { word in
+            let p = progress(for: word)
+            return p.hasLearnedInStudy && p.isDue
+        }.count
+    }
+
+    var allLearnedWords: [VocabWord] {
+        allWords.filter { progress(for: $0).hasLearnedInStudy }
+    }
+
+    func quizOptions(for target: VocabWord) -> [VocabWord] {
+        QuizDistractorBuilder.buildOptions(
+            for: target,
+            learnedPool: allLearnedWords,
+            fallbackPool: allWords,
+            count: 4
+        )
+    }
+
     private func weaknessWeight(for word: VocabWord) -> Int {
         let p = progress(for: word)
-        let weaknessScore = (p.wrongCount * 2) + p.hintUsedCount - max(0, p.repetitions - 1)
+        var dueBoost = 0
+        if p.hasLearnedInStudy && p.isDue {
+            let overdueDays = Calendar.current.dateComponents([.day], from: p.nextReviewDate, to: Date()).day ?? 0
+            dueBoost = overdueDays >= 3 ? 3 : 2
+        }
+        let weaknessScore = (p.wrongCount * 2) + p.hintUsedCount + dueBoost - max(0, p.repetitions - 1)
         var extra = 0
-        if weaknessScore >= 5 {
+        if weaknessScore >= 6 {
+            extra = 4
+        } else if weaknessScore >= 4 {
             extra = 3
         } else if weaknessScore >= 2 {
             extra = 2
@@ -579,6 +606,58 @@ final class LearningStore: ObservableObject {
         loadNextStudyBatch(prioritizeUnlearned: true)
         if !isPracticingFocusedBatch {
             rebuildReinforceQueue()
+        }
+    }
+
+    func updateCustomWord(
+        id: UUID,
+        korean: String,
+        meaning: String,
+        romanization: String,
+        pronunciationNote: String,
+        exampleKorean: String,
+        exampleMeaning: String,
+        level: String,
+        category: String
+    ) {
+        guard let idx = customWords.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedKo = korean.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedMeaning = meaning.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKo.isEmpty, !trimmedMeaning.isEmpty else { return }
+
+        let old = customWords[idx]
+        let cat = category.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lvl = level.trimmingCharacters(in: .whitespacesAndNewlines)
+        let updated = VocabWord(
+            id: old.id,
+            korean: trimmedKo,
+            romanization: romanization.trimmingCharacters(in: .whitespacesAndNewlines),
+            pronunciationNote: pronunciationNote.trimmingCharacters(in: .whitespacesAndNewlines),
+            meaning: trimmedMeaning,
+            definition: old.definition,
+            exampleKorean: exampleKorean.trimmingCharacters(in: .whitespacesAndNewlines),
+            exampleMeaning: exampleMeaning.trimmingCharacters(in: .whitespacesAndNewlines),
+            memoryTip: old.memoryTip,
+            grammarPattern: old.grammarPattern,
+            level: lvl.isEmpty ? "自訂單字" : lvl,
+            category: cat.isEmpty ? "自訂單字" : cat,
+            isCustom: true,
+            tokenAlignments: old.tokenAlignments
+        )
+        customWords[idx] = updated
+        persist()
+        if !isPracticingFocusedBatch {
+            rebuildReinforceQueue(preservingCurrentIfStillValid: currentReinforceWord?.id)
+        }
+    }
+
+    func resetWordProgress(_ word: VocabWord) {
+        let key = word.id.uuidString
+        progressMap.removeValue(forKey: key)
+        todayStudiedWordIDs.remove(key)
+        persist()
+        if !isPracticingFocusedBatch {
+            rebuildReinforceQueue(preservingCurrentIfStillValid: currentReinforceWord?.id)
         }
     }
 

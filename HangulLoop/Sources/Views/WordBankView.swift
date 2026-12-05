@@ -8,10 +8,12 @@ struct WordBankView: View {
 
     @State private var selectedLevel = "全部"
     @State private var selectedCategory = "全部"
+    @State private var statusFilter: WordBankStatusFilter = .all
     @State private var searchText = ""
     @State private var displayLimit = 200
     @State private var cachedMatchingWords: [VocabWord] = []
     @State private var inspectedWord: VocabWord?
+    @State private var editingCustomWord: VocabWord?
 
     @State private var showAudioBookSheet = false
     @State private var showAddWordSheet = false
@@ -42,12 +44,38 @@ struct WordBankView: View {
             ? levelPool
             : levelPool.filter { $0.category == selectedCategory }
 
+        let statusPool: [VocabWord]
+        switch statusFilter {
+        case .all:
+            statusPool = catPool
+        case .todayLearned:
+            statusPool = catPool.filter {
+                store.todayStudiedWordIDs.contains($0.id.uuidString) && store.progress(for: $0).hasLearnedInStudy
+            }
+        case .learned:
+            statusPool = catPool.filter { store.progress(for: $0).hasLearnedInStudy }
+        case .unlearned:
+            statusPool = catPool.filter { !store.progress(for: $0).hasLearnedInStudy }
+        case .weak:
+            statusPool = catPool.filter {
+                let p = store.progress(for: $0)
+                return p.wrongCount > 0 || p.hintUsedCount > 0
+            }
+        case .favorites:
+            statusPool = catPool.filter { store.isFavorite($0) }
+        case .due:
+            statusPool = catPool.filter {
+                let p = store.progress(for: $0)
+                return p.hasLearnedInStudy && p.isDue
+            }
+        }
+
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else {
-            cachedMatchingWords = catPool
+            cachedMatchingWords = statusPool
             return
         }
-        cachedMatchingWords = catPool.filter {
+        cachedMatchingWords = statusPool.filter {
             $0.korean.lowercased().contains(q) ||
             $0.meaning.lowercased().contains(q) ||
             $0.romanization.lowercased().contains(q) ||
@@ -93,6 +121,33 @@ struct WordBankView: View {
                         .padding(.horizontal)
                         .padding(.top, 8)
                         .padding(.bottom, 4)
+                    }
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(WordBankStatusFilter.allCases) { f in
+                                let isSelected = statusFilter == f
+                                Button {
+                                    AppHaptics.selection()
+                                    statusFilter = f
+                                    displayLimit = 200
+                                } label: {
+                                    Text(f.rawValue)
+                                        .font(.caption2.weight(.bold))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Capsule().fill(isSelected ? th.accent : th.cardAlt))
+                                        .foregroundColor(isSelected ? .white : th.textSecondary)
+                                        .overlay(
+                                            Capsule()
+                                                .stroke(isSelected ? th.inkBorder : th.subtleRule, lineWidth: isSelected ? 1.2 : 0.8)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal)
+                        .padding(.vertical, 3)
                     }
 
                     HStack(spacing: 8) {
@@ -162,6 +217,12 @@ struct WordBankView: View {
                                         } label: {
                                             Label("刪除", systemImage: "trash")
                                         }
+                                        Button {
+                                            editingCustomWord = word
+                                        } label: {
+                                            Label("編輯", systemImage: "pencil")
+                                        }
+                                        .tint(th.accent)
                                     }
                                 }
                         }
@@ -222,11 +283,19 @@ struct WordBankView: View {
                     }
                 }
             }
-            .sheet(item: $inspectedWord) { word in
+            .sheet(item: $inspectedWord, onDismiss: {
+                refreshMatchingWords()
+            }) { word in
                 WordDetailSheet(word: word)
                     .environmentObject(store)
                     .environmentObject(speech)
                     .environmentObject(audioBook)
+            }
+            .sheet(item: $editingCustomWord, onDismiss: {
+                refreshMatchingWords()
+            }) { word in
+                EditWordSheet(word: word)
+                    .environmentObject(store)
             }
             .sheet(isPresented: $showAudioBookSheet) {
                 WordAudioBookSheet(
@@ -248,11 +317,24 @@ struct WordBankView: View {
             .onChange(of: selectedCategory) { _ in
                 refreshMatchingWords()
             }
+            .onChange(of: statusFilter) { _ in
+                refreshMatchingWords()
+            }
             .onChange(of: searchText) { _ in
                 refreshMatchingWords()
             }
             .onChange(of: store.allWords.count) { _ in
                 refreshMatchingWords()
+            }
+            .onChange(of: store.favoriteWordIDs.count) { _ in
+                if statusFilter == .favorites {
+                    refreshMatchingWords()
+                }
+            }
+            .onChange(of: store.todayStudiedWordIDs.count) { _ in
+                if statusFilter == .todayLearned || statusFilter == .learned || statusFilter == .unlearned {
+                    refreshMatchingWords()
+                }
             }
             .onChange(of: store.isVocabularyLoaded) { _ in
                 refreshMatchingWords()
@@ -362,9 +444,18 @@ private struct WordDetailSheet: View {
     @EnvironmentObject private var audioBook: WordAudioBookPlayer
     @Environment(\.dismiss) private var dismiss
 
+    @State private var showEditSheet = false
+    @State private var showUnlearnConfirm = false
+
+    private var liveWord: VocabWord {
+        store.allWords.first(where: { $0.id == word.id }) ?? word
+    }
+
     var body: some View {
+        let current = liveWord
         let th = store.theme
-        let lvlColor = th.levelColor(for: word.level)
+        let lvlColor = th.levelColor(for: current.level)
+        let prog = store.progress(for: current)
 
         NavigationView {
             ZStack {
@@ -375,28 +466,28 @@ private struct WordDetailSheet: View {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
                                 EditorialIssueBadge(
-                                    text: word.level,
+                                    text: current.level,
                                     theme: th,
                                     tint: lvlColor,
                                     softFill: lvlColor.opacity(th.isEditorial ? 0.12 : 0.15)
                                 )
-                                Text(word.category)
+                                Text(current.category)
                                     .font(th.indexTagFont(size: 11, weight: .semibold))
                                     .foregroundColor(th.textSecondary)
                                 Spacer()
                                 Button {
                                     AppHaptics.selection()
-                                    store.toggleFavorite(word)
+                                    store.toggleFavorite(current)
                                 } label: {
                                     GoogleIcon(
-                                        name: store.isFavorite(word) ? "gicon_star_filled" : "gicon_star",
+                                        name: store.isFavorite(current) ? "gicon_star_filled" : "gicon_star",
                                         size: 21,
-                                        color: store.isFavorite(word) ? th.primary : th.textSecondary
+                                        color: store.isFavorite(current) ? th.primary : th.textSecondary
                                     )
                                 }
                                 .buttonStyle(.plain)
                                 Button {
-                                    speech.speak(word.korean, rate: store.settings.ttsRate)
+                                    speech.speak(current.korean, rate: store.settings.ttsRate)
                                 } label: {
                                     GoogleIconLabel(title: "朗讀", icon: "gicon_volume_up", size: 14)
                                         .font(.caption.weight(.bold))
@@ -414,16 +505,16 @@ private struct WordDetailSheet: View {
                             }
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(word.korean)
+                                Text(current.korean)
                                     .font(.system(size: 40, weight: .black))
                                     .foregroundColor(th.textPrimary)
-                                if !word.romanization.isEmpty {
-                                    Text("[\(word.romanization)]")
+                                if !current.romanization.isEmpty {
+                                    Text("[\(current.romanization)]")
                                         .font(th.indexTagFont(size: 17, weight: .semibold))
                                         .foregroundColor(th.primary)
                                 }
-                                if !word.pronunciationNote.isEmpty {
-                                    Text(word.pronunciationNote)
+                                if !current.pronunciationNote.isEmpty {
+                                    Text(current.pronunciationNote)
                                         .font(.subheadline)
                                         .foregroundColor(th.warning)
                                 }
@@ -435,29 +526,64 @@ private struct WordDetailSheet: View {
                                 Text("CHINESE MEANING")
                                     .font(th.indexTagFont(size: 10, weight: .bold))
                                     .foregroundColor(th.textSecondary)
-                                Text(word.meaning)
-                                    .font(th.editorialHeadingFont(size: 22, weight: .bold))
-                                    .foregroundColor(th.textPrimary)
-                                if !word.definition.isEmpty {
-                                    Text(word.definition)
+                                Button {
+                                    AppHaptics.lightTap()
+                                    speech.speakChinese(current.meaning, rate: store.settings.chineseTTSRate)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(current.meaning)
+                                            .font(th.editorialHeadingFont(size: 22, weight: .bold))
+                                            .foregroundColor(th.textPrimary)
+                                            .multilineTextAlignment(.leading)
+                                        GoogleIcon(name: "gicon_volume_up", size: 16, color: th.primary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                if !current.definition.isEmpty {
+                                    Text(current.definition)
                                         .font(.subheadline)
                                         .foregroundColor(th.textSecondary)
+                                }
+                            }
+
+                            if prog.hasLearnedInStudy {
+                                EditorialRuleDivider(theme: th)
+                                HStack {
+                                    Text("狀態：\(prog.masteryLabel)（對 \(prog.correctCount) · 錯 \(prog.wrongCount)）")
+                                        .font(.caption)
+                                        .foregroundColor(th.textSecondary)
+                                    Spacer()
+                                    Button {
+                                        showUnlearnConfirm = true
+                                    } label: {
+                                        GoogleIconLabel(title: "退回未學習", icon: "gicon_undo", size: 13)
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundColor(th.warning)
+                                            .padding(.horizontal, 9)
+                                            .padding(.vertical, 5)
+                                            .background(RoundedRectangle(cornerRadius: 8).fill(th.warningSoft))
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
                         .padding(16)
                         .editorialCard(theme: th, cornerRadius: th.heroCornerRadius, elevated: true)
 
-                        WordMemoryAndHighlighterCard(word: word) { text in
+                        ConjugationPracticeCard(word: current) { text in
+                            speech.speak(text, rate: store.settings.ttsRate)
+                        }
+
+                        WordMemoryAndHighlighterCard(word: current) { text in
                             speech.speak(text, rate: store.settings.ttsRate)
                         }
 
                         SpeechCheckPanel(
-                            targetText: word.korean,
-                            phoneticTarget: HangulAnalyzer.extractActualPronunciation(from: word.pronunciationNote),
+                            targetText: current.korean,
+                            phoneticTarget: HangulAnalyzer.extractActualPronunciation(from: current.pronunciationNote),
                             showStandardButton: false
                         ) { result in
-                            store.recordSpeakingAccuracy(for: word, accuracy: result.accuracyPercent)
+                            store.recordSpeakingAccuracy(for: current, accuracy: result.accuracyPercent)
                         }
                     }
                     .padding()
@@ -469,15 +595,116 @@ private struct WordDetailSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("關閉") { dismiss() }
                 }
+                if current.isCustom {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("編輯") {
+                            showEditSheet = true
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showEditSheet) {
+                EditWordSheet(word: current)
+                    .environmentObject(store)
+            }
+            .alert("退回未學習？", isPresented: $showUnlearnConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("確定退回", role: .destructive) {
+                    store.resetWordProgress(current)
+                }
+            } message: {
+                Text("會清除「\(current.korean)」的已學習狀態與複習紀錄，之後在單字學習會重新出現。")
             }
         }
         .preferredColorScheme(th.preferredColorScheme)
         .accentColor(th.primary)
         .onAppear {
             if store.settings.autoPlayOnStudyCardAdvance && !audioBook.isPlaying {
-                speech.speak(word.korean, rate: store.settings.ttsRate)
+                speech.speak(current.korean, rate: store.settings.ttsRate)
             }
         }
+    }
+}
+
+private struct EditWordSheet: View {
+    let word: VocabWord
+    @EnvironmentObject private var store: LearningStore
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var korean: String
+    @State private var meaning: String
+    @State private var romanization: String
+    @State private var pronunciationNote: String
+    @State private var exampleKorean: String
+    @State private var exampleMeaning: String
+    @State private var level: String
+    @State private var category: String
+
+    private let levelChoices = ["入門精選", "初級", "中級", "高級", "自訂單字"]
+
+    init(word: VocabWord) {
+        self.word = word
+        _korean = State(initialValue: word.korean)
+        _meaning = State(initialValue: word.meaning)
+        _romanization = State(initialValue: word.romanization)
+        _pronunciationNote = State(initialValue: word.pronunciationNote)
+        _exampleKorean = State(initialValue: word.exampleKorean)
+        _exampleMeaning = State(initialValue: word.exampleMeaning)
+        _level = State(initialValue: word.level)
+        _category = State(initialValue: word.category)
+    }
+
+    var body: some View {
+        let th = store.theme
+
+        NavigationView {
+            Form {
+                Section("必填") {
+                    TextField("韓文單字", text: $korean)
+                    TextField("中文意思", text: $meaning)
+                }
+
+                Section("級別與輔助") {
+                    Picker("級別", selection: $level) {
+                        ForEach(levelChoices, id: \.self) { lv in
+                            Text(lv).tag(lv)
+                        }
+                    }
+                    TextField("羅馬拼音", text: $romanization)
+                    TextField("實際發音提醒", text: $pronunciationNote)
+                    TextField("主題分類", text: $category)
+                    TextField("韓文例句", text: $exampleKorean)
+                    TextField("例句中文翻譯", text: $exampleMeaning)
+                }
+            }
+            .navigationTitle("編輯自訂單字")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        store.updateCustomWord(
+                            id: word.id,
+                            korean: korean,
+                            meaning: meaning,
+                            romanization: romanization,
+                            pronunciationNote: pronunciationNote,
+                            exampleKorean: exampleKorean,
+                            exampleMeaning: exampleMeaning,
+                            level: level,
+                            category: category
+                        )
+                        dismiss()
+                    }
+                    .disabled(korean.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                              meaning.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .preferredColorScheme(th.preferredColorScheme)
+        .accentColor(th.primary)
     }
 }
 
