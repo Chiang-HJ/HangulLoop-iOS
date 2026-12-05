@@ -36,6 +36,12 @@ struct SettingsView: View {
 
                 SupertonicSettingsSection()
 
+                LockScreenWidgetSettingsSection { title, message in
+                    alertTitle = title
+                    alertMessage = message
+                    showAlert = true
+                }
+
                 Section("學習與練習偏好（自動保存）") {
                     Picker("單字學習每組詞數", selection: $store.settings.studyBatchSize) {
                         ForEach(batchSizes, id: \.self) { size in
@@ -260,6 +266,108 @@ struct SettingsView: View {
                 .foregroundColor(.secondary)
         }
         .padding(.vertical, 2)
+    }
+}
+
+private struct LockScreenWidgetSettingsSection: View {
+    @EnvironmentObject private var store: LearningStore
+    let onShowAlert: (String, String) -> Void
+
+    @State private var showSetupGuide = false
+
+    private static let syncTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    var body: some View {
+        let todayCount = store.todayLearnedAllWords.count
+        let syncLabel: String = {
+            if let syncedAt = store.lastWidgetSyncAt {
+                return Self.syncTimeFormatter.string(from: syncedAt)
+            }
+            return "尚未同步"
+        }()
+
+        Section {
+            HStack {
+                Text("今日已記住同步單字")
+                Spacer()
+                Text("\(todayCount) 個")
+                    .foregroundColor(todayCount > 0 ? store.theme.primary : .secondary)
+                    .fontWeight(todayCount > 0 ? .semibold : .regular)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("同步檔案路徑")
+                        .font(.subheadline)
+                    Spacer()
+                    Text("更新：\(syncLabel)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundColor(.secondary)
+                }
+                Text(LockScreenWidgetScript.fileDisplayPath)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .padding(.vertical, 2)
+
+            Button {
+                store.syncTodayWordsWidgetFile()
+                UIPasteboard.general.string = LockScreenWidgetScript.scriptableSource
+                AppHaptics.success()
+                onShowAlert(
+                    "已複製 Scriptable 腳本",
+                    "同步檔已一併更新（目前 \(store.todayLearnedAllWords.count) 個今日已記住單字）。\n\n請到 App Store 免費《Scriptable》新增腳本貼上，並在 File Bookmarks 新增名稱為「\(LockScreenWidgetScript.bookmarkName)」的書籤指向 \(LockScreenWidgetScript.fileDisplayPath)。"
+                )
+            } label: {
+                Label("一鍵複製 Scriptable 小工具腳本", systemImage: "doc.on.doc")
+            }
+
+            Button {
+                UIPasteboard.general.string = LockScreenWidgetScript.bookmarkName
+                AppHaptics.selection()
+                onShowAlert(
+                    "已複製書籤名稱",
+                    "已複製「\(LockScreenWidgetScript.bookmarkName)」。\n請在 Scriptable → 設定 → File Bookmarks 新增書籤時直接貼上作為名稱。"
+                )
+            } label: {
+                Label("複製書籤名稱（\(LockScreenWidgetScript.bookmarkName)）", systemImage: "bookmark")
+            }
+
+            Button {
+                let ok = store.syncTodayWordsWidgetFile()
+                if ok {
+                    AppHaptics.success()
+                    onShowAlert(
+                        "同步檔已更新",
+                        "已寫入 \(store.todayLearnedAllWords.count) 個今日已記住單字至 today_words.json。"
+                    )
+                } else {
+                    onShowAlert("同步失敗", "無法寫入 today_words.json，請稍後再試。")
+                }
+            } label: {
+                Label("立即更新同步檔（today_words.json）", systemImage: "arrow.triangle.2.circlepath")
+            }
+
+            DisclosureGroup("首次設定步驟（4 步，設完自動同步）", isExpanded: $showSetupGuide) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("1. 到 App Store 安裝免費正版《Scriptable》。")
+                    Text("2. 開啟 Scriptable → 左上角設定 → File Bookmarks → 點右上角 + → 選擇「我的 iPhone → 韓語記憶卡 → today_words.json」，名稱填「\(LockScreenWidgetScript.bookmarkName)」。")
+                    Text("3. 回 Scriptable 首頁點右上角 + 新增腳本，貼上上方複製的腳本並存檔。")
+                    Text("4. 長按 iPhone 鎖定畫面 → 自訂 → 鎖定畫面 → 點時間下方小工具區（或時間上方單行區）→ 加入 Scriptable 小工具並選擇剛剛的腳本。")
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("鎖定畫面今日單字小工具（Scriptable）")
+        } footer: {
+            Text("不改桌布、零通知、不佔免費 Apple ID 額外名額。僅輪播今日已按過「記住了」的單字；每次學習按記住了或隔日開啟 App 都會自動更新同步檔，鎖定畫面將依系統排程約每 15–30 分鐘靜默切換。")
+        }
     }
 }
 

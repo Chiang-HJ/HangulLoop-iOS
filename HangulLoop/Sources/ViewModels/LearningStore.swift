@@ -31,6 +31,7 @@ final class LearningStore: ObservableObject {
     @Published private(set) var streakDays: Int = 0
     @Published private(set) var lastActiveDateKey: String = ""
     @Published private(set) var consecutiveCorrectCount: Int = 0
+    @Published private(set) var lastWidgetSyncAt: Date?
 
     var theme: AppThemePalette {
         AppThemePalette.palette(for: settings.appTheme)
@@ -42,6 +43,10 @@ final class LearningStore: ObservableObject {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd"
         return f
+    }()
+
+    private static let isoFormatter: ISO8601DateFormatter = {
+        ISO8601DateFormatter()
     }()
 
     // 單字學習（一次一組 N 個，預設 5 個）
@@ -74,6 +79,9 @@ final class LearningStore: ObservableObject {
         seedTodayStudiedIfNeeded()
         loadNextStudyBatch(prioritizeUnlearned: true)
         rebuildReinforceQueue()
+        if !storage.todayWidgetFileExists {
+            syncTodayWordsWidgetFile()
+        }
         loadTOPIKDatabaseInBackground()
     }
 
@@ -91,6 +99,7 @@ final class LearningStore: ObservableObject {
                 if !self.isPracticingFocusedBatch && (self.reinforceQueue.isEmpty || (self.settings.selectedLevel != "入門精選" && self.settings.selectedLevel != "自訂單字")) {
                     self.rebuildReinforceQueue()
                 }
+                self.syncTodayWordsWidgetFile()
             }
         }
     }
@@ -794,6 +803,61 @@ final class LearningStore: ObservableObject {
         rebuildReinforceQueue()
     }
 
+    var todayLearnedAllWords: [VocabWord] {
+        allWords
+            .filter { word in
+                let key = word.id.uuidString
+                return todayStudiedWordIDs.contains(key) && progress(for: word).hasLearnedInStudy
+            }
+            .sorted { lhs, rhs in
+                let dl = progress(for: lhs).lastPracticedAt ?? .distantPast
+                let dr = progress(for: rhs).lastPracticedAt ?? .distantPast
+                if dl != dr {
+                    return dl < dr
+                }
+                return lhs.korean < rhs.korean
+            }
+    }
+
+    @discardableResult
+    func syncTodayWordsWidgetFile() -> Bool {
+        let today = Self.dayFormatter.string(from: Date())
+        let items = todayLearnedAllWords.map { word in
+            TodayWidgetWordItem(
+                id: word.id.uuidString,
+                korean: word.korean,
+                romanization: word.romanization,
+                meaning: word.meaning,
+                level: word.level,
+                category: word.category
+            )
+        }
+        let payload = TodayWordsWidgetPayload(
+            version: 1,
+            dateKey: today,
+            updatedAt: Self.isoFormatter.string(from: Date()),
+            count: items.count,
+            words: items
+        )
+        let ok = storage.saveTodayWordsWidgetPayload(payload)
+        if ok {
+            lastWidgetSyncAt = Date()
+        }
+        return ok
+    }
+
+    func handleAppBecameActive() {
+        let previousDateKey = dailyActivityDateKey
+        refreshDailyRollover()
+        if dailyActivityDateKey != previousDateKey {
+            persist()
+            loadNextStudyBatch(prioritizeUnlearned: true)
+            rebuildReinforceQueue()
+        } else if isVocabularyLoaded || !storage.todayWidgetFileExists {
+            syncTodayWordsWidgetFile()
+        }
+    }
+
     private func persist() {
         let payload = PersistedLearningData(
             customWords: customWords,
@@ -806,5 +870,8 @@ final class LearningStore: ObservableObject {
             lastActiveDateKey: lastActiveDateKey
         )
         storage.saveLearningData(payload)
+        if isVocabularyLoaded || !storage.todayWidgetFileExists {
+            syncTodayWordsWidgetFile()
+        }
     }
 }

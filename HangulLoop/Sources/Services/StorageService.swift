@@ -50,7 +50,26 @@ struct FullBackupPayload: Codable {
     var learningData: PersistedLearningData
 }
 
+struct TodayWidgetWordItem: Codable, Equatable {
+    let id: String
+    let korean: String
+    let romanization: String
+    let meaning: String
+    let level: String
+    let category: String
+}
+
+struct TodayWordsWidgetPayload: Codable, Equatable {
+    let version: Int
+    let dateKey: String
+    let updatedAt: String
+    let count: Int
+    let words: [TodayWidgetWordItem]
+}
+
 final class StorageService {
+    static let todayWidgetFileName = "today_words.json"
+
     private let defaults: UserDefaults
     private let settingsKey = "hangulloop.study_settings.v1"
     private let dataFileName = "hangulloop_learning_data.json"
@@ -77,6 +96,29 @@ final class StorageService {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         return docs.appendingPathComponent(dataFileName)
+    }
+
+    var todayWidgetFileURL: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return docs.appendingPathComponent(Self.todayWidgetFileName)
+    }
+
+    var todayWidgetFileExists: Bool {
+        FileManager.default.fileExists(atPath: todayWidgetFileURL.path)
+    }
+
+    @discardableResult
+    func saveTodayWordsWidgetPayload(_ payload: TodayWordsWidgetPayload) -> Bool {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted]
+        guard let encoded = try? encoder.encode(payload) else { return false }
+        do {
+            try encoded.write(to: todayWidgetFileURL, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 
     func loadLearningData() -> PersistedLearningData {
